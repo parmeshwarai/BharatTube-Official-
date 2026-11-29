@@ -150,7 +150,7 @@ class ChhotuAiBackendClient(
             )
         }
 
-        val combinedMessage = buildString {
+        val baseUserInput = buildString {
             append(userMessage)
             if (attachmentContext.isNotBlank()) {
                 append("\n\n[Attached Context]:\n")
@@ -158,9 +158,39 @@ class ChhotuAiBackendClient(
             }
         }
 
+        val detectedTopic = ChhotuUserSupportEngine.detectTopic(userMessage)
+        val builtInPlatformHint = if (
+            toolId == "app_testing" ||
+            (detectedTopic != ChhotuUserSupportEngine.SupportTopic.NONE &&
+                detectedTopic != ChhotuUserSupportEngine.SupportTopic.GREETING)
+        ) {
+            val builtInDigest = generateInAppReply(
+                userMessage = userMessage,
+                isAdmin = isAdmin,
+                languageCode = languageCode,
+                healthSnapshot = healthSnapshot,
+                totalUsers = totalUsers,
+                totalVideos = totalVideos,
+                totalChannels = totalChannels,
+                creatorSharePct = creatorSharePct,
+                platformSharePct = platformSharePct,
+                indiaThresholdInr = indiaThresholdInr,
+                recentHistory = recentHistory,
+                toolId = toolId
+            )
+            "\n\n[Built-in Chhotu AI Ground Truth Context]:\n${builtInDigest.take(1200)}"
+        } else {
+            ""
+        }
+
         if (useOpenAiProvider && openAiService.isConfigured()) {
+            val openAiInput = if (builtInPlatformHint.isNotBlank()) {
+                baseUserInput + builtInPlatformHint
+            } else {
+                baseUserInput
+            }
             val openAiResult = openAiService.requestChatCompletion(
-                userMessage = combinedMessage,
+                userMessage = openAiInput,
                 isAdmin = isAdmin,
                 languageCode = languageCode,
                 healthSnapshot = healthSnapshot,
@@ -186,7 +216,7 @@ class ChhotuAiBackendClient(
         }
 
         val fallbackReply = generateInAppReply(
-            userMessage = combinedMessage,
+            userMessage = baseUserInput,
             isAdmin = isAdmin,
             languageCode = languageCode,
             healthSnapshot = healthSnapshot,

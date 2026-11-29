@@ -268,7 +268,7 @@ fun ChhotuNavigationDrawerContent(
                             color = Color.White
                         )
                         Text(
-                            text = "आपका अपना स्मार्ट AI असिस्टेंट",
+                            text = "Inside BharatTube • स्मार्ट AI असिस्टेंट",
                             style = MaterialTheme.typography.labelSmall,
                             color = NeonBlue,
                             maxLines = 1,
@@ -280,14 +280,14 @@ fun ChhotuNavigationDrawerContent(
 
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "CHHOTU AI WORKSPACE",
+                text = "CHHOTU AI SECTION",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = NeonBlue.copy(alpha = 0.85f),
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
 
-            DrawerNavRow("Chhotu Home", Icons.Filled.Home, currentRoute == "chhotu_home") {
+            DrawerNavRow("Chhotu AI Home", Icons.Filled.Home, currentRoute == "chhotu_home") {
                 onCloseDrawer(); onNavigate("chhotu_home")
             }
             DrawerNavRow("Chat with Chhotu AI", Icons.Filled.SmartToy, currentRoute == "chhotu_ai") {
@@ -305,15 +305,15 @@ fun ChhotuNavigationDrawerContent(
 
             HorizontalDivider(color = ChhotuNavyBorder, modifier = Modifier.padding(vertical = 8.dp))
             Text(
-                text = "BHARATTUBE CREATOR PLATFORM",
+                text = "BHARATTUBE MAIN APP",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = SaffronFlame,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
 
-            DrawerNavRow("BharatTube Video Feed", Icons.Filled.VideoLibrary, currentRoute == "bharattube_home", tint = SaffronFlame) {
-                onCloseDrawer(); onNavigate("bharattube_home")
+            DrawerNavRow("← Back to BharatTube Feed", Icons.Filled.VideoLibrary, currentRoute == BharatTab.HOME.route, tint = SaffronFlame) {
+                onCloseDrawer(); onNavigate(BharatTab.HOME.route)
             }
             DrawerNavRow("BharatTube Shorts", Icons.Filled.PlayCircle, currentRoute == "shorts") {
                 onCloseDrawer(); onNavigate("shorts")

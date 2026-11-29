@@ -262,6 +262,7 @@ fun BharatTubeApp(
         BharatTab.PROFILE.route
     )
     val isChhotuTab = currentRoute in chhotuTopLevelRoutes
+    val isChhotuSection = isChhotuTab || currentRoute?.startsWith("chhotu_") == true
     val isBharatTubeTopLevel = currentRoute in bharatTubeBottomRoutes || currentRoute?.startsWith("shorts") == true
     val showBharatTubeTopBar = currentRoute in setOf(
         BharatTab.HOME.route,
@@ -270,9 +271,16 @@ fun BharatTubeApp(
         "subscriptions",
         "explore"
     )
+    val returnToBharatTubeFeed: () -> Unit = {
+        navController.navigate(BharatTab.HOME.route) {
+            popUpTo(BharatTab.HOME.route) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        gesturesEnabled = isChhotuSection,
         drawerContent = {
             ChhotuNavigationDrawerContent(
                 user = currentUser,
@@ -294,7 +302,9 @@ fun BharatTubeApp(
                 if (showBharatTubeTopBar) {
                     BharatTubeTopBar(
                         unreadNotificationCount = notifications.count { !it.isRead },
-                        onChhotuAiClick = { navController.navigate("chhotu_ai") },
+                        onChhotuAiClick = {
+                            navController.navigate("chhotu_home") { launchSingleTop = true }
+                        },
                         onNotificationsClick = { navController.navigate("notifications") },
                         onSearchClick = { navController.navigate("search") }
                     )
@@ -307,7 +317,7 @@ fun BharatTubeApp(
                             currentRoute = currentRoute,
                             onSelectTab = { tab ->
                                 navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    popUpTo("chhotu_home") { saveState = true }
                                     launchSingleTop = true
                                     restoreState = true
                                 }
@@ -324,7 +334,7 @@ fun BharatTubeApp(
                             currentRoute = activeTabRoute,
                             onSelectTab = { tab ->
                                 navController.navigate(tab.route) {
-                                    popUpTo("bharattube_home") { saveState = true }
+                                    popUpTo(BharatTab.HOME.route) { saveState = true }
                                     launchSingleTop = true
                                     restoreState = true
                                 }
@@ -342,7 +352,7 @@ fun BharatTubeApp(
             ) {
                 NavHost(
                     navController = navController,
-                    startDestination = "chhotu_home"
+                    startDestination = BharatTab.HOME.route
                 ) {
                     composable("chhotu_home") {
                         ChhotuHomeScreen(
@@ -370,7 +380,7 @@ fun BharatTubeApp(
                                 }
                             },
                             onOpenAllTools = { navController.navigate("chhotu_tools") { launchSingleTop = true } },
-                            onOpenBharatTubeFeed = { navController.navigate("bharattube_home") { launchSingleTop = true } },
+                            onOpenBharatTubeFeed = returnToBharatTubeFeed,
                             onOpenShorts = { navController.navigate(BharatTab.SHORTS.route) { launchSingleTop = true } },
                             onOpenStudio = { navController.navigate("studio") },
                             onOpenOwnerControlCenter = { navController.navigate("admin") }
@@ -388,7 +398,8 @@ fun BharatTubeApp(
                                     navController.navigate("chhotu_tool/$toolId")
                                 }
                             },
-                            onOpenSettings = { navController.navigate("settings") }
+                            onOpenSettings = { navController.navigate("settings") },
+                            onBack = { navController.popBackStack() }
                         )
                     }
 
@@ -444,7 +455,8 @@ fun BharatTubeApp(
                             onToggleMemoryEnabled = viewModel::setMemoryEnabled,
                             onSaveMemory = viewModel::saveChhotuMemory,
                             onDeleteMemory = viewModel::deleteChhotuMemory,
-                            onClearAllMemory = viewModel::clearAllChhotuMemories
+                            onClearAllMemory = viewModel::clearAllChhotuMemories,
+                            onBack = { navController.popBackStack() }
                         )
                     }
 
@@ -478,7 +490,8 @@ fun BharatTubeApp(
                             onOpenChhotuAdmin = { navController.navigate("chhotu_admin") },
                             onOpenOwnerControlCenter = { navController.navigate("admin") },
                             onSignOut = viewModel::signOut,
-                            onDeleteAccount = { viewModel.deleteCurrentAccount() }
+                            onDeleteAccount = { viewModel.deleteCurrentAccount() },
+                            onBackToBharatTube = returnToBharatTubeFeed
                         )
                     }
 
@@ -803,7 +816,7 @@ fun BharatTubeApp(
                         onOpenSettings = { navController.navigate("settings") },
                         onOpenOwnerControlCenter = { navController.navigate("admin") },
                         onOpenSearch = { navController.navigate("search") },
-                        onOpenChhotuAi = { navController.navigate("chhotu_ai") },
+                        onOpenChhotuAi = { navController.navigate("chhotu_home") { launchSingleTop = true } },
                         onOpenVideo = openVideoWithAd,
                         onOpenChhotuCheck = { v -> navController.navigate("upload_check/${v.id}") },
                         onOpenPlaylistsLibrary = { navController.navigate("library?tab=4") },
@@ -840,7 +853,7 @@ fun BharatTubeApp(
                         onOpenSettings = { navController.navigate("settings") },
                         onOpenHelpFeedback = { navController.navigate("support") },
                         onOpenCreatorStudio = { navController.navigate("studio") },
-                        onOpenChhotuAi = { navController.navigate("chhotu_ai") },
+                        onOpenChhotuAi = { navController.navigate("chhotu_home") { launchSingleTop = true } },
                         onOpenChat = { navController.navigate("chat") },
                         onOpenAdvertiser = { navController.navigate("advertiser") },
                         onOpenSuperAdmin = { navController.navigate("admin") },
@@ -943,7 +956,7 @@ fun BharatTubeApp(
                         onOpenNotificationsCenter = { navController.navigate("notifications") },
                         onOpenHistoryLibrary = { navController.navigate("library?tab=1") },
                         onOpenSupport = { navController.navigate("support") },
-                        onOpenChhotuAi = { navController.navigate("chhotu_ai") },
+                        onOpenChhotuAi = { navController.navigate("chhotu_home") { launchSingleTop = true } },
                         onOpenVideo = openVideoWithAd,
                         onSetPushOptIn = viewModel::setPushOptIn,
                         onSetNotifyUploads = viewModel::setNotifyUploads,
@@ -1181,7 +1194,7 @@ fun BharatTubeApp(
                             }
                         },
                         onOpenMemoryManager = { navController.navigate("chhotu_history") },
-                        showBackButton = false
+                        showBackButton = true
                     )
                 }
 

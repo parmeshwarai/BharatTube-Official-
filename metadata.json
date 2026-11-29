@@ -1,6 +1,6 @@
 {
-  "name": "Chhotu AI",
-  "description": "Chhotu AI — आपका अपना स्मार्ट AI असिस्टेंट, 14 AI टूल्स, चैट, मेमोरी, सब्सक्रिप्शन और BharatTube क्रिएटर प्लेटफ़ॉर्म।",
+  "name": "BharatTube",
+  "description": "BharatTube — Global Video, Shorts & Creator Platform with upgraded in-app Chhotu AI assistant, 14 AI tools, memory, and OpenAI integration.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

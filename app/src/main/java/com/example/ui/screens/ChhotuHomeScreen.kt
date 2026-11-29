@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Menu
@@ -119,14 +120,26 @@ fun ChhotuHomeScreen(
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Top Header matching Chhotu AI Mockup Screen 1
+            // Top Header inside BharatTube's Chhotu AI Section
             item {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    IconButton(
+                        onClick = onOpenBharatTubeFeed,
+                        modifier = Modifier.size(48.dp).testTag("chhotu_home_back_bharattube")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back to BharatTube",
+                            tint = SaffronFlame,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
                     IconButton(
                         onClick = onOpenDrawer,
                         modifier = Modifier.size(48.dp).testTag("chhotu_home_menu_btn")
@@ -135,7 +148,7 @@ fun ChhotuHomeScreen(
                             imageVector = Icons.Filled.Menu,
                             contentDescription = "Open Menu",
                             tint = Color.White,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
 
@@ -152,11 +165,11 @@ fun ChhotuHomeScreen(
                                     append("AI")
                                 }
                             },
-                            fontSize = 24.sp
+                            fontSize = 22.sp
                         )
                         Text(
-                            text = "आपका अपना स्मार्ट AI असिस्टेंट",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "BharatTube AI • स्मार्ट असिस्टेंट",
+                            style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFB5C7EA),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -171,7 +184,7 @@ fun ChhotuHomeScreen(
                             imageVector = Icons.Filled.WorkspacePremium,
                             contentDescription = "Plans & Usage",
                             tint = AmberGold,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(25.dp)
                         )
                     }
 
@@ -190,7 +203,7 @@ fun ChhotuHomeScreen(
                                 imageVector = Icons.Filled.Notifications,
                                 contentDescription = "Notifications",
                                 tint = Color.White,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(23.dp)
                             )
                         }
                     }

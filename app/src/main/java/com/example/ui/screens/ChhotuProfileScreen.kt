@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -98,7 +99,8 @@ fun ChhotuProfileScreen(
     onOpenChhotuAdmin: () -> Unit,
     onOpenOwnerControlCenter: () -> Unit,
     onSignOut: () -> Unit,
-    onDeleteAccount: () -> Unit
+    onDeleteAccount: () -> Unit,
+    onBackToBharatTube: () -> Unit = onOpenBharatTubeProfile
 ) {
     var showSwitchDialog by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
@@ -122,8 +124,13 @@ fun ChhotuProfileScreen(
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = ChhotuNavySurface),
+                navigationIcon = {
+                    IconButton(onClick = onBackToBharatTube, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to BharatTube", tint = SaffronFlame)
+                    }
+                },
                 title = {
-                    Text("Profile & Account", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("AI Profile & Account", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
                 },
                 actions = {
                     if (user?.isAdmin == true) {

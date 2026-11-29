@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
@@ -86,7 +87,8 @@ fun ChhotuHistoryMemoryScreen(
     onToggleMemoryEnabled: (Boolean) -> Unit,
     onSaveMemory: (title: String, content: String, memoryId: String?) -> Unit,
     onDeleteMemory: (String) -> Unit,
-    onClearAllMemory: () -> Unit
+    onClearAllMemory: () -> Unit,
+    onBack: (() -> Unit)? = null
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<ChhotuChatSessionEntity?>(null) }
@@ -119,6 +121,13 @@ fun ChhotuHistoryMemoryScreen(
         containerColor = ChhotuNavyDeep,
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                    }
+                },
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.History, contentDescription = null, tint = NeonBlue)

@@ -123,27 +123,32 @@ fun SettingsScreen(
     var showAppShareSheet by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
 
-    val categories = remember {
+    val bharatTubeCategories = remember {
         listOf(
-            SettingsCategoryItem("account", "Account (मेरी प्रोफाइल)", Icons.Filled.AccountCircle),
-            SettingsCategoryItem("language", "Language (भाषा चुनें)", Icons.Filled.Language),
-            SettingsCategoryItem("appearance", "Appearance (थीम और डिज़ाइन)", Icons.Filled.Palette),
-            SettingsCategoryItem("notifications", "Notifications (सूचनाएं)", Icons.Filled.Notifications),
-            SettingsCategoryItem("privacy", "Privacy & Security (गोपनीयता और सुरक्षा)", Icons.Filled.Security),
-            SettingsCategoryItem("memory", "Memory (मेमोरी सेटिंग्स)", Icons.Filled.Memory),
-            SettingsCategoryItem("ai_settings", "AI Settings (AI व्यवहार व स्टाइल)", Icons.Filled.SmartToy),
-            SettingsCategoryItem("ai_status", "AI/API Status (AI सेवाओं की स्थिति)", Icons.Filled.Build),
-            SettingsCategoryItem("general", "General & Region", Icons.Filled.Settings),
-            SettingsCategoryItem("playback", "BharatTube Playback", Icons.Filled.PlayCircleOutline),
+            SettingsCategoryItem("general", "General", Icons.Filled.Settings),
+            SettingsCategoryItem("account", "Account", Icons.Filled.AccountCircle),
+            SettingsCategoryItem("notifications", "Notifications", Icons.Filled.Notifications),
+            SettingsCategoryItem("playback", "Playback", Icons.Filled.PlayCircleOutline),
             SettingsCategoryItem("downloads", "Downloads", Icons.Filled.Download),
+            SettingsCategoryItem("privacy", "Privacy", Icons.Filled.Security),
             SettingsCategoryItem("history_privacy", "History and Privacy", Icons.Filled.History),
-            SettingsCategoryItem("connected_apps", "Connected Apps", Icons.Filled.Link),
-            SettingsCategoryItem("about", "About (ऐप की जानकारी)", Icons.Filled.Info)
+            SettingsCategoryItem("connected_apps", "Connected Apps", Icons.Filled.Link)
+        )
+    }
+
+    val chhotuAiCategories = remember {
+        listOf(
+            SettingsCategoryItem("language", "AI & App Language (भाषा चुनें)", Icons.Filled.Language),
+            SettingsCategoryItem("appearance", "Appearance & Font Size", Icons.Filled.Palette),
+            SettingsCategoryItem("memory", "Chhotu AI Memory", Icons.Filled.Memory),
+            SettingsCategoryItem("ai_settings", "AI Response Settings", Icons.Filled.SmartToy),
+            SettingsCategoryItem("ai_status", "AI / API Status", Icons.Filled.Build),
+            SettingsCategoryItem("about", "About Chhotu AI", Icons.Filled.Info)
         )
     }
 
     Scaffold(
-        containerColor = ChhotuNavyDeep,
+        containerColor = Color(0xFF0E1016),
         topBar = {
             TopAppBar(
                 title = {
@@ -159,7 +164,7 @@ fun SettingsScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = ChhotuNavyDeep)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0E1016))
             )
         }
     ) { padding ->
@@ -173,7 +178,7 @@ fun SettingsScreen(
                 item {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = ChhotuNavyCard,
+                        color = Color(0xFF171923),
                         border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
                     ) {
@@ -198,17 +203,37 @@ fun SettingsScreen(
                 }
             }
 
+            items(bharatTubeCategories, key = { it.id }) { cat ->
+                SettingsCategoryRow(
+                    icon = cat.icon,
+                    title = cat.title,
+                    tag = "settings_item_${cat.id}",
+                    onClick = { onOpenSection(cat.id) }
+                )
+                HorizontalDivider(
+                    color = Color.White.copy(alpha = 0.06f),
+                    thickness = 0.8.dp
+                )
+            }
+
             item {
+                Text(
+                    text = "CHHOTU AI SETTINGS",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = NeonBlue,
+                    modifier = Modifier.padding(top = 18.dp, bottom = 6.dp)
+                )
                 SettingsCategoryRow(
                     icon = Icons.Filled.WorkspacePremium,
-                    title = "Plans & Usage (प्लान और उपयोग)",
+                    title = "Chhotu AI Plans & Usage",
                     tag = "settings_item_plans",
                     onClick = onOpenPlans
                 )
                 HorizontalDivider(color = Color.White.copy(alpha = 0.06f), thickness = 0.8.dp)
             }
 
-            items(categories, key = { it.id }) { cat ->
+            items(chhotuAiCategories, key = { it.id }) { cat ->
                 SettingsCategoryRow(
                     icon = cat.icon,
                     title = cat.title,
@@ -226,7 +251,7 @@ fun SettingsScreen(
             item {
                 SettingsCategoryRow(
                     icon = Icons.AutoMirrored.Filled.HelpOutline,
-                    title = "Help & Support (मदद और सहायता)",
+                    title = "Help and Feedback",
                     tag = "settings_item_help_feedback",
                     onClick = onOpenSupport
                 )
@@ -480,7 +505,7 @@ fun SettingDetailScreen(
     var confirmDeleteDialog by remember { mutableStateOf(false) }
 
     Scaffold(
-        containerColor = ChhotuNavyDeep,
+        containerColor = Color(0xFF0E1016),
         topBar = {
             TopAppBar(
                 title = {
@@ -496,7 +521,7 @@ fun SettingDetailScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = ChhotuNavyDeep)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0E1016))
             )
         }
     ) { padding ->
