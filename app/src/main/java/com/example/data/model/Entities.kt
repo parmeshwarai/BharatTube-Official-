@@ -327,7 +327,14 @@ data class PlatformSettingsEntity(
     val indiaPayoutThresholdInr: Double = 2000.0,
     val adFrequencyMinutes: Int = 8,
     val enabledCountriesCsv: String = "IN,US,GB,JP,AE,DE,BR,ID,TH,KR",
-    val enabledLanguagesCsv: String = "hi,en,bho,bn,ta,te,mr,gu,pa,zh,ja,ko,ar,fr,de,es,pt,ru,id,th"
+    val enabledLanguagesCsv: String = "hi,en,bho,bn,ta,te,mr,gu,pa,zh,ja,ko,ar,fr,de,es,pt,ru,id,th",
+    val aiProvider: String = "OPENAI",
+    val openAiProviderEnabled: Boolean = true,
+    val disabledToolsCsv: String = "",
+    val dailyImageGenLimit: Int = 10,
+    val dailyChatLimit: Int = 100,
+    val dailyVoiceLimit: Int = 30,
+    val dailyOtherToolsLimit: Int = 40
 )
 
 @Entity(tableName = "chhotu_chat_messages")
@@ -337,7 +344,72 @@ data class ChhotuChatMessageEntity(
     val role: String, // "USER" or "CHHOTU_AI"
     val text: String,
     val languageCode: String = "hi",
-    val sourceMode: String = "LOCAL_GUIDE", // "EXISTING_BACKEND" | "LOCAL_GUIDE" | "SECURITY_BLOCK"
+    val sourceMode: String = "LOCAL_GUIDE", // "OPENAI_CHATGPT" | "IN_APP_CHHOTU" | "SECURITY_BLOCK"
+    val createdAt: Long = System.currentTimeMillis(),
+    val sessionId: String = "default_session",
+    val attachmentName: String = "",
+    val attachmentUri: String = "",
+    val attachmentType: String = "",
+    val isEdited: Boolean = false
+)
+
+@Entity(tableName = "chhotu_chat_sessions")
+data class ChhotuChatSessionEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val title: String,
+    val toolId: String = "ai_chat",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "chhotu_memories")
+data class ChhotuMemoryEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val title: String,
+    val content: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "chhotu_subscription_states")
+data class ChhotuSubscriptionStateEntity(
+    @PrimaryKey val userId: String,
+    val videoPlanId: String = "VIDEO_FREE",
+    val videoPlanExpiresAtMs: Long = 0L,
+    val musicPlanId: String = "MUSIC_NONE",
+    val musicPlanExpiresAtMs: Long = 0L,
+    val usageDateKey: String = "",
+    val videoSecondsUsedToday: Int = 0,
+    val musicSecondsUsedToday: Int = 0,
+    val imagesGeneratedToday: Int = 0,
+    val chatsUsedToday: Int = 0,
+    val voiceUsedToday: Int = 0,
+    val otherToolsUsedToday: Int = 0,
+    val totalApiCallsCount: Int = 0
+)
+
+@Entity(tableName = "chhotu_subscription_payments")
+data class ChhotuSubscriptionPaymentEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val planCategory: String, // "VIDEO" or "MUSIC"
+    val planId: String,
+    val planName: String,
+    val amountInr: Int,
+    val durationDays: Int,
+    val status: String = "CONFIRMED_LOCAL",
+    val transactionRef: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "chhotu_tool_usage_logs")
+data class ChhotuToolUsageLogEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val toolId: String,
+    val status: String, // "SUCCESS" | "NOT_CONNECTED" | "LIMIT_REACHED"
     val createdAt: Long = System.currentTimeMillis()
 )
 

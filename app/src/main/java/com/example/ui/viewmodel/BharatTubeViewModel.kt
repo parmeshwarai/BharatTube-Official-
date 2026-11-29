@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.chhotuai.AiApiSettingsState
 import com.example.chhotuai.ChhotuPendingActionType
 import com.example.chhotuai.ChhotuPendingAdminAction
 import com.example.chhotuai.SystemHealthSnapshot
@@ -16,8 +17,14 @@ import com.example.data.model.AdCampaignEntity
 import com.example.data.model.AuditLogEntity
 import com.example.data.model.ChannelEntity
 import com.example.data.model.ChatMessageEntity
+import com.example.data.model.ChhotuCatalog
 import com.example.data.model.ChhotuChatMessageEntity
+import com.example.data.model.ChhotuChatSessionEntity
 import com.example.data.model.ChhotuErrorReportEntity
+import com.example.data.model.ChhotuMemoryEntity
+import com.example.data.model.ChhotuSubscriptionPaymentEntity
+import com.example.data.model.ChhotuSubscriptionStateEntity
+import com.example.data.model.ChhotuToolUsageLogEntity
 import com.example.data.model.CommentEntity
 import com.example.data.model.CommunityPostEntity
 import com.example.data.model.NotificationEntity
@@ -179,6 +186,49 @@ class BharatTubeViewModel(
         .flatMapLatest { prefs -> repository.observeChhotuChatHistory(prefs.activeUserId) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val chhotuSessions: StateFlow<List<ChhotuChatSessionEntity>> = preferences
+        .flatMapLatest { prefs -> repository.observeChhotuSessions(prefs.activeUserId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _activeChhotuSessionId = MutableStateFlow<String?>(null)
+    val activeChhotuSessionId: StateFlow<String?> = _activeChhotuSessionId.asStateFlow()
+
+    val activeSessionMessages: StateFlow<List<ChhotuChatMessageEntity>> = combine(
+        preferences,
+        _activeChhotuSessionId,
+        chhotuChatHistory
+    ) { _, sessionId, allMsgs ->
+        if (sessionId.isNullOrBlank()) {
+            allMsgs.filter { it.sessionId == "default_session" }
+        } else {
+            allMsgs.filter { it.sessionId == sessionId }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val chhotuMemories: StateFlow<List<ChhotuMemoryEntity>> = preferences
+        .flatMapLatest { prefs -> repository.observeChhotuMemories(prefs.activeUserId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val subscriptionState: StateFlow<ChhotuSubscriptionStateEntity> = preferences
+        .flatMapLatest { prefs -> repository.observeSubscriptionState(prefs.activeUserId) }
+        .combine(preferences) { sub, prefs ->
+            sub ?: ChhotuSubscriptionStateEntity(userId = prefs.activeUserId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ChhotuSubscriptionStateEntity(userId = "user_founder"))
+
+    val subscriptionPayments: StateFlow<List<ChhotuSubscriptionPaymentEntity>> = preferences
+        .flatMapLatest { prefs -> repository.observeSubscriptionPayments(prefs.activeUserId) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val allSubscriptionStates: StateFlow<List<ChhotuSubscriptionStateEntity>> = repository.allSubscriptionStates
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val allSubscriptionPayments: StateFlow<List<ChhotuSubscriptionPaymentEntity>> = repository.allSubscriptionPayments
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val toolUsageLogs: StateFlow<List<ChhotuToolUsageLogEntity>> = repository.toolUsageLogs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     val chhotuErrorReports: StateFlow<List<ChhotuErrorReportEntity>> = repository.chhotuErrorReports
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -188,9 +238,28 @@ class BharatTubeViewModel(
     private val _chhotuBusy = MutableStateFlow(false)
     val chhotuBusy: StateFlow<Boolean> = _chhotuBusy.asStateFlow()
 
+    private val _rawAiApiSettingsState = MutableStateFlow(AiApiSettingsState())
+    val aiApiSettingsState: StateFlow<AiApiSettingsState> = combine(
+        currentUser,
+        _rawAiApiSettingsState
+    ) { user, adminState ->
+        if (user?.isAdmin == true) adminState else AiApiSettingsState()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AiApiSettingsState())
+
+    private val _aiApiTestBusy = MutableStateFlow(false)
+    val aiApiTestBusy: StateFlow<Boolean> = _aiApiTestBusy.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.initialize()
+            launch {
+                currentUser.collect { user ->
+                    _rawAiApiSettingsState.value = repository.getAdminAiApiSettings(user)
+                    if (user != null) {
+                        repository.getOrCreateFreshSubscriptionState(user.uid)
+                    }
+                }
+            }
             // Initial + periodic automatic Chhotu AI health monitoring
             while (isActive) {
                 runCatching {
@@ -1118,6 +1187,392 @@ class BharatTubeViewModel(
                     }
                 }
             }
+        }
+    }
+
+    fun saveAdminOpenAiKey(rawKey: String, onSaved: () -> Unit = {}) {
+        val admin = currentUser.value
+        if (admin?.isAdmin != true) {
+            _snackbarMessage.value = "Security Policy: Admin authorization required"
+            return
+        }
+        viewModelScope.launch {
+            repository.saveAdminOpenAiKey(admin, rawKey)
+                .onSuccess { updated ->
+                    _rawAiApiSettingsState.value = updated
+                    _snackbarMessage.value = "OpenAI API Key encrypted & saved in secure backend vault"
+                    onSaved()
+                    runCatching {
+                        _systemHealthSnapshot.value = repository.runChhotuDiagnostics(notifyAdminsOnNewIssue = false)
+                    }
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.message ?: "Unable to save OpenAI API Key"
+                }
+        }
+    }
+
+    fun clearAdminOpenAiKey() {
+        val admin = currentUser.value
+        if (admin?.isAdmin != true) {
+            _snackbarMessage.value = "Security Policy: Admin authorization required"
+            return
+        }
+        viewModelScope.launch {
+            repository.clearAdminOpenAiKey(admin)
+                .onSuccess { updated ->
+                    _rawAiApiSettingsState.value = updated
+                    _snackbarMessage.value = if (updated.hasSecretsKey) {
+                        "Admin key removed • reverted to AI Studio Secrets key"
+                    } else {
+                        "Admin OpenAI API Key removed from secure vault"
+                    }
+                    runCatching {
+                        _systemHealthSnapshot.value = repository.runChhotuDiagnostics(notifyAdminsOnNewIssue = false)
+                    }
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.message ?: "Unable to remove OpenAI API Key"
+                }
+        }
+    }
+
+    fun testAdminOpenAiConnection(candidateKey: String? = null) {
+        val admin = currentUser.value
+        if (admin?.isAdmin != true) {
+            _snackbarMessage.value = "Security Policy: Admin authorization required"
+            return
+        }
+        if (_aiApiTestBusy.value) return
+        viewModelScope.launch {
+            _aiApiTestBusy.value = true
+            try {
+                repository.testAdminOpenAiConnection(admin, candidateKey)
+                    .onSuccess { (latencyMs, updated) ->
+                        _rawAiApiSettingsState.value = updated
+                        _snackbarMessage.value = "OpenAI connection successful (${latencyMs}ms)"
+                    }
+                    .onFailure { err ->
+                        _rawAiApiSettingsState.value = repository.getAdminAiApiSettings(admin)
+                        _snackbarMessage.value = err.message ?: "OpenAI connection test failed"
+                    }
+            } finally {
+                _aiApiTestBusy.value = false
+            }
+        }
+    }
+
+    // ---- Chhotu AI UI Preferences & Settings ----
+
+    fun setAppearanceMode(mode: String) {
+        viewModelScope.launch {
+            repository.setAppearanceMode(mode)
+            repository.setDarkTheme(mode != "LIGHT")
+        }
+    }
+
+    fun setFontSizeMode(mode: String) {
+        viewModelScope.launch { repository.setFontSizeMode(mode) }
+    }
+
+    fun setMemoryEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setMemoryEnabled(enabled)
+            _snackbarMessage.value = if (enabled) "Chhotu Memory enabled" else "Chhotu Memory paused"
+        }
+    }
+
+    fun setAiResponseStyle(style: String) {
+        viewModelScope.launch {
+            repository.setAiResponseStyle(style)
+            _snackbarMessage.value = "AI style updated: $style"
+        }
+    }
+
+    fun setAiResponseLanguage(code: String) {
+        viewModelScope.launch {
+            repository.setAiResponseLanguage(code)
+            _snackbarMessage.value = "AI response language updated"
+        }
+    }
+
+    fun setAiAutoVoiceReply(enabled: Boolean) {
+        viewModelScope.launch { repository.setAiAutoVoiceReply(enabled) }
+    }
+
+    fun setNotifyAiUpdates(enabled: Boolean) {
+        viewModelScope.launch { repository.setNotifyAiUpdates(enabled) }
+    }
+
+    fun setNotifySubscriptionAlerts(enabled: Boolean) {
+        viewModelScope.launch { repository.setNotifySubscriptionAlerts(enabled) }
+    }
+
+    // ---- Multi-Session Chat, Edit & Regenerate ----
+
+    fun selectChhotuSession(sessionId: String?) {
+        _activeChhotuSessionId.value = sessionId
+    }
+
+    fun startNewChhotuSession(title: String = "New Chat", toolId: String = "ai_chat", onCreated: (String) -> Unit = {}) {
+        val uid = currentUser.value?.uid ?: return
+        viewModelScope.launch {
+            val session = repository.createNewChhotuSession(uid, title, toolId)
+            _activeChhotuSessionId.value = session.id
+            onCreated(session.id)
+        }
+    }
+
+    fun renameChhotuSession(sessionId: String, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameChhotuSession(sessionId, newTitle)
+            _snackbarMessage.value = "Chat renamed"
+        }
+    }
+
+    fun deleteChhotuSession(sessionId: String) {
+        val uid = currentUser.value?.uid ?: return
+        viewModelScope.launch {
+            repository.deleteChhotuSession(uid, sessionId)
+            if (_activeChhotuSessionId.value == sessionId) {
+                _activeChhotuSessionId.value = null
+            }
+            _snackbarMessage.value = "Chat deleted"
+        }
+    }
+
+    fun sendChhotuSessionMessage(
+        text: String,
+        languageCode: String,
+        attachmentName: String = "",
+        attachmentUri: String = "",
+        attachmentType: String = "",
+        toolId: String = "ai_chat",
+        forceNewSession: Boolean = false,
+        onSessionReady: (String) -> Unit = {}
+    ) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            _chhotuBusy.value = true
+            try {
+                val targetSessionId = if (forceNewSession) null else _activeChhotuSessionId.value
+                val attachmentSnippet = if (attachmentType == "DOCUMENT" && attachmentUri.isNotBlank()) {
+                    repository.readTextSnippetFromUri(attachmentUri)
+                } else ""
+                repository.sendChhotuMessageInSession(
+                    user = user,
+                    sessionId = targetSessionId,
+                    rawText = text,
+                    languageCode = languageCode,
+                    healthSnapshot = _systemHealthSnapshot.value,
+                    attachmentName = attachmentName,
+                    attachmentUri = attachmentUri,
+                    attachmentType = attachmentType,
+                    attachmentContext = attachmentSnippet,
+                    toolId = toolId
+                ).onSuccess { usedSessionId ->
+                    _activeChhotuSessionId.value = usedSessionId
+                    onSessionReady(usedSessionId)
+                }.onFailure { err ->
+                    _snackbarMessage.value = err.message ?: "Unable to process message"
+                }
+            } finally {
+                _chhotuBusy.value = false
+            }
+        }
+    }
+
+    fun regenerateChhotuMessage(assistantMessageId: String, languageCode: String) {
+        val user = currentUser.value ?: return
+        val sessionId = _activeChhotuSessionId.value ?: return
+        viewModelScope.launch {
+            _chhotuBusy.value = true
+            try {
+                repository.regenerateChhotuReply(
+                    user = user,
+                    sessionId = sessionId,
+                    assistantMessageId = assistantMessageId,
+                    languageCode = languageCode,
+                    healthSnapshot = _systemHealthSnapshot.value
+                ).onFailure { _snackbarMessage.value = it.message ?: "Unable to regenerate" }
+            } finally {
+                _chhotuBusy.value = false
+            }
+        }
+    }
+
+    fun editAndRegenerateChhotuMessage(userMessageId: String, newText: String, languageCode: String) {
+        val user = currentUser.value ?: return
+        val sessionId = _activeChhotuSessionId.value ?: return
+        viewModelScope.launch {
+            _chhotuBusy.value = true
+            try {
+                repository.editAndRegenerateChhotuMessage(
+                    user = user,
+                    sessionId = sessionId,
+                    userMessageId = userMessageId,
+                    newText = newText,
+                    languageCode = languageCode,
+                    healthSnapshot = _systemHealthSnapshot.value
+                ).onFailure { _snackbarMessage.value = it.message ?: "Unable to edit & regenerate" }
+            } finally {
+                _chhotuBusy.value = false
+            }
+        }
+    }
+
+    // ---- Memory System ----
+
+    fun saveChhotuMemory(title: String, content: String, memoryId: String? = null) {
+        val uid = currentUser.value?.uid ?: return
+        viewModelScope.launch {
+            repository.upsertChhotuMemory(uid, title, content, memoryId)
+                .onSuccess { _snackbarMessage.value = "Memory saved" }
+                .onFailure { _snackbarMessage.value = it.message ?: "Invalid memory entry" }
+        }
+    }
+
+    fun deleteChhotuMemory(memoryId: String) {
+        viewModelScope.launch {
+            repository.deleteChhotuMemory(memoryId)
+            _snackbarMessage.value = "Memory deleted"
+        }
+    }
+
+    fun clearAllChhotuMemories() {
+        val uid = currentUser.value?.uid ?: return
+        viewModelScope.launch {
+            repository.clearAllChhotuMemories(uid)
+            _snackbarMessage.value = "All memories cleared"
+        }
+    }
+
+    // ---- Subscriptions & AI Tool Execution ----
+
+    fun upgradeVideoPlan(planId: String) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.upgradeVideoPlan(user, planId)
+                .onSuccess { payment ->
+                    _snackbarMessage.value = "${payment.planName} activated! Ref: ${payment.transactionRef}"
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "Unable to activate plan" }
+        }
+    }
+
+    fun upgradeMusicPlan(planId: String) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.upgradeMusicPlan(user, planId)
+                .onSuccess { payment ->
+                    _snackbarMessage.value = "${payment.planName} activated! Ref: ${payment.transactionRef}"
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "Unable to activate music plan" }
+        }
+    }
+
+    fun runImageGenerator(prompt: String, onResult: (Result<String>) -> Unit) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            _chhotuBusy.value = true
+            try {
+                val res = repository.generateImageWithTool(user, prompt)
+                res.onFailure { _snackbarMessage.value = it.message ?: "Image generation unavailable" }
+                onResult(res)
+            } finally {
+                _chhotuBusy.value = false
+            }
+        }
+    }
+
+    fun runImageUnderstanding(imageUri: String, question: String, languageCode: String, onResult: (Result<String>) -> Unit) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            _chhotuBusy.value = true
+            try {
+                val res = repository.analyzeImageWithTool(user, imageUri, question, languageCode)
+                res.onFailure { _snackbarMessage.value = it.message ?: "Image understanding unavailable" }
+                onResult(res)
+            } finally {
+                _chhotuBusy.value = false
+            }
+        }
+    }
+
+    fun attemptVideoOrMusicTool(isMusic: Boolean, durationSeconds: Int, onResult: (Result<String>) -> Unit) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            val res = repository.attemptVideoOrMusicGeneration(user, isMusic, durationSeconds)
+            res.onFailure { _snackbarMessage.value = it.message }
+            onResult(res)
+        }
+    }
+
+    fun readDocumentSnippet(uriString: String): String = repository.readTextSnippetFromUri(uriString)
+
+    // ---- Account Security & Admin Broadcast / AI Provider Controls ----
+
+    fun changePassword(currentPassword: String, newPassword: String, onSuccess: () -> Unit = {}) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.changePassword(user, currentPassword, newPassword)
+                .onSuccess {
+                    _snackbarMessage.value = "Password updated securely"
+                    onSuccess()
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "Could not update password" }
+        }
+    }
+
+    fun deleteCurrentAccount(onDeleted: () -> Unit = {}) {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.deleteCurrentAccount(user)
+                .onSuccess {
+                    _snackbarMessage.value = "Account deleted"
+                    onDeleted()
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "Cannot delete account" }
+        }
+    }
+
+    fun broadcastNotification(title: String, body: String, category: String = "AI_UPDATES", onDone: () -> Unit = {}) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.broadcastNotification(admin, title, body, category)
+                .onSuccess { count ->
+                    _snackbarMessage.value = "Broadcast sent to $count user(s)"
+                    onDone()
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "Broadcast failed" }
+        }
+    }
+
+    fun toggleToolEnabled(toolId: String, enabled: Boolean) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.toggleToolEnabled(admin, toolId, enabled)
+                .onSuccess {
+                    val name = ChhotuCatalog.getTool(toolId).title
+                    _snackbarMessage.value = "$name ${if (enabled) "enabled" else "disabled"}"
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "Admin access required" }
+        }
+    }
+
+    fun updateAiProviderAndLimits(
+        provider: String,
+        openAiEnabled: Boolean,
+        chatLimit: Int,
+        imageLimit: Int,
+        voiceLimit: Int,
+        otherLimit: Int
+    ) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.updateAiProviderAndLimits(admin, provider, openAiEnabled, chatLimit, imageLimit, voiceLimit, otherLimit)
+                .onSuccess { _snackbarMessage.value = "AI Provider & Usage Limits saved" }
+                .onFailure { _snackbarMessage.value = it.message ?: "Unable to update AI settings" }
         }
     }
 

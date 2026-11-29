@@ -3,14 +3,19 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,30 +41,46 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,22 +92,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.chhotuai.ChhotuAiBackendClient
 import com.example.chhotuai.SystemHealthSnapshot
 import com.example.data.model.ChhotuChatMessageEntity
+import com.example.data.model.ChhotuChatSessionEntity
 import com.example.data.model.PlatformSettingsEntity
 import com.example.data.model.UserProfileEntity
 import com.example.ui.theme.AmberGold
+import com.example.ui.theme.ChhotuNavyBorder
+import com.example.ui.theme.ChhotuNavyCard
+import com.example.ui.theme.ChhotuNavyDeep
+import com.example.ui.theme.ChhotuNavySurface
 import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.LotusCoral
-import com.example.ui.theme.RoyalIndigo
+import com.example.ui.theme.NeonBlue
+import com.example.ui.theme.NeonBlueGlow
+import com.example.ui.theme.NeonMint
 import com.example.ui.theme.SaffronFlame
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -105,7 +138,19 @@ fun ChhotuAiAssistantScreen(
     onOpenAdminControlCenter: () -> Unit,
     onSendMessage: (String, String) -> Unit,
     onClearHistory: () -> Unit,
-    onShowSnackbar: (String) -> Unit
+    onShowSnackbar: (String) -> Unit,
+    sessions: List<ChhotuChatSessionEntity> = emptyList(),
+    activeSessionId: String? = null,
+    memoryEnabled: Boolean = true,
+    autoVoiceReplyDefault: Boolean = false,
+    onSelectSession: (String) -> Unit = {},
+    onStartNewChat: () -> Unit = {},
+    onSendRichMessage: ((text: String, lang: String, attachName: String, attachUri: String, attachType: String) -> Unit)? = null,
+    onRegenerateMessage: ((assistantMessageId: String, lang: String) -> Unit)? = null,
+    onEditAndRegenerate: ((userMessageId: String, newText: String, lang: String) -> Unit)? = null,
+    onAnalyzeImageWithVision: ((imageUri: String, question: String, lang: String, onDone: (String) -> Unit) -> Unit)? = null,
+    onOpenMemoryManager: () -> Unit = {},
+    showBackButton: Boolean = true
 ) {
     val context = LocalContext.current
     @Suppress("DEPRECATION")
@@ -114,12 +159,22 @@ fun ChhotuAiAssistantScreen(
         mutableStateOf(if (defaultLanguage == "hi") "hi" else "en")
     }
     var inputText by remember { mutableStateOf("") }
-    var autoSpeakReplies by remember { mutableStateOf(false) }
+    var autoSpeakReplies by remember(autoVoiceReplyDefault) { mutableStateOf(autoVoiceReplyDefault) }
     var isListening by remember { mutableStateOf(false) }
     var ttsReady by remember { mutableStateOf(false) }
     var lastSpokenId by remember { mutableStateOf<String?>(null) }
 
+    var pendingAttachmentName by remember { mutableStateOf("") }
+    var pendingAttachmentUri by remember { mutableStateOf("") }
+    var pendingAttachmentType by remember { mutableStateOf("") } // "IMAGE" | "DOCUMENT"
+    var editingUserMessage by remember { mutableStateOf<ChhotuChatMessageEntity?>(null) }
+    var editedText by remember { mutableStateOf("") }
+    var showSessionDropdown by remember { mutableStateOf(false) }
+
     val listState = rememberLazyListState()
+    val activeSession = remember(sessions, activeSessionId) {
+        sessions.firstOrNull { it.id == activeSessionId } ?: sessions.firstOrNull()
+    }
 
     val tts = remember {
         var instance: TextToSpeech? = null
@@ -150,6 +205,65 @@ fun ChhotuAiAssistantScreen(
         }
     }
 
+    val dispatchUserPrompt: (String) -> Unit = { raw ->
+        val clean = raw.trim()
+        if (clean.isNotEmpty()) {
+            val aName = pendingAttachmentName
+            val aUri = pendingAttachmentUri
+            val aType = pendingAttachmentType
+            pendingAttachmentName = ""
+            pendingAttachmentUri = ""
+            pendingAttachmentType = ""
+            if (aType == "IMAGE" && aUri.isNotBlank() && onAnalyzeImageWithVision != null) {
+                onAnalyzeImageWithVision(aUri, clean, selectedLang) { visionReply ->
+                    if (onSendRichMessage != null) {
+                        onSendRichMessage(
+                            "$clean\n\n[Image Vision Result]\n$visionReply",
+                            selectedLang,
+                            aName,
+                            aUri,
+                            aType
+                        )
+                    } else {
+                        onSendMessage(clean, selectedLang)
+                    }
+                }
+            } else if (onSendRichMessage != null) {
+                onSendRichMessage(clean, selectedLang, aName, aUri, aType)
+            } else {
+                onSendMessage(clean, selectedLang)
+            }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            pendingAttachmentUri = uri.toString()
+            pendingAttachmentName = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected Photo"
+            pendingAttachmentType = "IMAGE"
+            onShowSnackbar("Photo attached! Ask anything about this image.")
+        }
+    }
+
+    val documentPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            pendingAttachmentUri = uri.toString()
+            pendingAttachmentName = uri.lastPathSegment?.substringAfterLast('/') ?: "Attached File"
+            pendingAttachmentType = "DOCUMENT"
+            onShowSnackbar("Document attached: $pendingAttachmentName")
+        }
+    }
+
     val startVoiceInput: () -> Unit = {
         val recognizer = speechRecognizer
         if (recognizer == null) {
@@ -169,9 +283,7 @@ fun ChhotuAiAssistantScreen(
                     isListening = false
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (!spoken.isNullOrBlank()) {
-                        inputText = spoken
-                        onSendMessage(spoken, selectedLang)
-                        inputText = ""
+                        dispatchUserPrompt(spoken)
                     }
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
@@ -217,64 +329,104 @@ fun ChhotuAiAssistantScreen(
     val openAiConnected = healthSnapshot?.backendState?.openAiConfigured == true
 
     Scaffold(
+        containerColor = ChhotuNavyDeep,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = ChhotuNavySurface),
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(SaffronFlame.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Filled.SmartToy, contentDescription = "Chhotu AI", tint = SaffronFlame, modifier = Modifier.size(20.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable(enabled = sessions.isNotEmpty()) {
+                            showSessionDropdown = true
                         }
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_chhotu_robot_mascot),
+                            contentDescription = "Chhotu AI",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(34.dp).clip(CircleShape)
+                        )
                         Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text("Chhotu AI", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = activeSession?.title ?: "Chat with Chhotu AI",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 175.dp)
+                                )
+                                if (sessions.isNotEmpty()) {
+                                    Icon(Icons.Filled.ExpandMore, contentDescription = "Switch chat", tint = NeonBlue, modifier = Modifier.size(18.dp))
+                                }
+                            }
                             Text(
                                 text = when {
                                     !settings.chhotuAiEnabled -> "Paused by Admin"
-                                    openAiConnected -> "Online • OpenAI ChatGPT + Chhotu AI"
-                                    else -> "Online • Built-in Chhotu AI (Add OPENAI_API_KEY in Secrets)"
+                                    openAiConnected && settings.openAiProviderEnabled -> "OpenAI ChatGPT + Chhotu AI"
+                                    else -> "Built-in Chhotu AI Active"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (!settings.chhotuAiEnabled) LotusCoral else EmeraldVerified,
+                                color = if (!settings.chhotuAiEnabled) LotusCoral else NeonMint,
                                 maxLines = 1
                             )
+                        }
+
+                        DropdownMenu(
+                            expanded = showSessionDropdown,
+                            onDismissRequest = { showSessionDropdown = false }
+                        ) {
+                            sessions.take(10).forEach { s ->
+                                DropdownMenuItem(
+                                    text = { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    onClick = {
+                                        showSessionDropdown = false
+                                        onSelectSession(s.id)
+                                    }
+                                )
+                            }
                         }
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    if (showBackButton) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onStartNewChat,
+                        modifier = Modifier.size(48.dp).testTag("chhotu_new_chat_button")
+                    ) {
+                        Icon(Icons.Filled.AddComment, contentDescription = "New Chat", tint = NeonBlue)
+                    }
                     IconButton(
                         onClick = {
                             autoSpeakReplies = !autoSpeakReplies
                             if (!autoSpeakReplies) runCatching { tts.stop() }
                         },
-                        modifier = Modifier.testTag("chhotu_tts_toggle")
+                        modifier = Modifier.size(48.dp).testTag("chhotu_tts_toggle")
                     ) {
                         Icon(
                             imageVector = if (autoSpeakReplies) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                             contentDescription = "Toggle Auto Voice Reply",
-                            tint = if (autoSpeakReplies) SaffronFlame else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (autoSpeakReplies) NeonBlue else Color(0xFF93A7CE)
                         )
                     }
                     if (user?.isAdmin == true) {
                         IconButton(
                             onClick = onOpenAdminControlCenter,
-                            modifier = Modifier.testTag("chhotu_open_admin_center")
+                            modifier = Modifier.size(48.dp).testTag("chhotu_open_admin_center")
                         ) {
                             Icon(Icons.Filled.AdminPanelSettings, contentDescription = "Chhotu AI Control Center", tint = EmeraldVerified)
                         }
                     }
-                    IconButton(onClick = onClearHistory) {
-                        Icon(Icons.Filled.DeleteSweep, contentDescription = "Clear My Chat History")
+                    IconButton(onClick = onClearHistory, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.DeleteSweep, contentDescription = "Clear Current Chat", tint = Color(0xFF93A7CE))
                     }
                 }
             )
@@ -285,7 +437,7 @@ fun ChhotuAiAssistantScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Language + Security Strip
+            // Language + Memory Strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -296,56 +448,59 @@ fun ChhotuAiAssistantScreen(
                 FilterChip(
                     selected = selectedLang == "hi",
                     onClick = { selectedLang = "hi" },
-                    label = { Text("हिन्दी (HI)") },
+                    label = { Text("हिन्दी") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NeonBlueGlow,
+                        selectedLabelColor = Color.White,
+                        containerColor = ChhotuNavyCard,
+                        labelColor = Color(0xFFB5C7EA)
+                    ),
                     modifier = Modifier.testTag("chhotu_lang_hi")
                 )
                 FilterChip(
                     selected = selectedLang == "en",
                     onClick = { selectedLang = "en" },
-                    label = { Text("English (EN)") },
+                    label = { Text("English") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = NeonBlueGlow,
+                        selectedLabelColor = Color.White,
+                        containerColor = ChhotuNavyCard,
+                        labelColor = Color(0xFFB5C7EA)
+                    ),
                     modifier = Modifier.testTag("chhotu_lang_en")
                 )
                 Spacer(Modifier.weight(1f))
                 Surface(
+                    onClick = onOpenMemoryManager,
                     shape = RoundedCornerShape(12.dp),
-                    color = EmeraldVerified.copy(alpha = 0.12f)
+                    color = if (memoryEnabled) NeonMint.copy(alpha = 0.14f) else ChhotuNavyCard,
+                    border = BorderStroke(1.dp, if (memoryEnabled) NeonMint.copy(alpha = 0.45f) else ChhotuNavyBorder)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.Security, contentDescription = null, tint = EmeraldVerified, modifier = Modifier.size(14.dp))
+                        Icon(
+                            Icons.Filled.Memory,
+                            contentDescription = null,
+                            tint = if (memoryEnabled) NeonMint else Color(0xFF93A7CE),
+                            modifier = Modifier.size(14.dp)
+                        )
                         Spacer(Modifier.width(4.dp))
-                        Text("Private History", style = MaterialTheme.typography.labelSmall, color = EmeraldVerified)
+                        Text(
+                            text = if (memoryEnabled) "Memory On" else "Memory Off",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (memoryEnabled) NeonMint else Color(0xFF93A7CE),
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
 
-            // Quick Support + ChatGPT Creative Prompt Chips
             val quickTopics = if (selectedLang == "hi") {
-                listOf(
-                    "एक वायरल Video Script लिखो",
-                    "Video Title और Description सुझाओ",
-                    "Account कैसे बनाएँ?",
-                    "Channel और Logo कैसे लगाएँ?",
-                    "Video Upload कैसे करें?",
-                    "Shorts कैसे बनाएँ?",
-                    "कमाई और Payout नियम",
-                    "Creator Studio कैसे देखें?",
-                    "App System Status"
-                )
+                listOf("कहानी लिखो", "YouTube टाइटल", "कोडिंग मदद", "Video Script लिखो", "App System Status")
             } else {
-                listOf(
-                    "Write a viral video script",
-                    "Suggest catchy titles & tags",
-                    "How to create Account?",
-                    "How to create Channel?",
-                    "How to upload Video?",
-                    "How to make Shorts?",
-                    "Creator Earnings",
-                    "Using Creator Studio",
-                    "System Health Status"
-                )
+                listOf("Write a story", "YouTube titles & tags", "Coding help", "Viral Video Script", "System Health Status")
             }
 
             LazyRow(
@@ -354,42 +509,60 @@ fun ChhotuAiAssistantScreen(
             ) {
                 items(quickTopics) { prompt ->
                     AssistChip(
-                        onClick = { onSendMessage(prompt, selectedLang) },
-                        label = { Text(prompt, style = MaterialTheme.typography.labelMedium) }
+                        onClick = { dispatchUserPrompt(prompt) },
+                        label = { Text(prompt, style = MaterialTheme.typography.labelMedium, color = Color.White) },
+                        colors = AssistChipDefaults.assistChipColors(containerColor = ChhotuNavyCard),
+                        border = BorderStroke(1.dp, ChhotuNavyBorder)
                     )
                 }
             }
 
-            // Chat Message List
+            // Message Thread
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (messages.isEmpty()) {
                     item {
                         Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = ChhotuNavyCard),
+                            border = BorderStroke(1.dp, ChhotuNavyBorder)
                         ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = if (selectedLang == "hi") "नमस्ते ${user?.username ?: ""}! मैं Chhotu AI हूँ"
-                                    else "Namaste ${user?.username ?: ""}! I am Chhotu AI",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Image(
+                                        painter = painterResource(id = R.drawable.img_chhotu_robot_mascot),
+                                        contentDescription = "Chhotu AI",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(48.dp).clip(CircleShape)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = if (selectedLang == "hi") "नमस्ते ${user?.username ?: ""}! मैं छोटू AI हूँ" else "Namaste ${user?.username ?: ""}! I am Chhotu AI",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = "ChatGPT-Inspired Smart AI Assistant",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = NeonBlue
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = if (selectedLang == "hi") {
-                                        "BharatTube का Official AI Assistant (OpenAI ChatGPT + Built-in Chhotu AI)। आपकी चैट हिस्ट्री केवल आपके खाते (${user?.handle ?: ""}) में सुरक्षित रहती है। नीचे माइक दबाकर बोलें या कोई भी सवाल पूछें।"
+                                        "आप मुझसे कुछ भी पूछ सकते हैं — कहानी, सवाल, कोडिंग, दस्तावेज़ सारांश या फोटो विश्लेषण। आपकी चैट हिस्ट्री सुरक्षित रूप से केवल आपके खाते में रहती है।"
                                     } else {
-                                        "BharatTube's Official AI Assistant (OpenAI ChatGPT + Built-in Chhotu AI). Your chat history is isolated to your profile (${user?.handle ?: ""}). Tap a chip above, type, or use the mic button."
+                                        "Ask anything — coding, stories, YouTube scripts, document summary, or photo analysis. Your chat history stays isolated to your profile."
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = Color(0xFFB5C7EA)
                                 )
                                 Surface(
                                     color = if (openAiConnected) EmeraldVerified.copy(alpha = 0.14f) else AmberGold.copy(alpha = 0.14f),
@@ -397,9 +570,9 @@ fun ChhotuAiAssistantScreen(
                                 ) {
                                     Text(
                                         text = if (openAiConnected) {
-                                            "Chhotu AI + OpenAI ChatGPT: Connected securely via OPENAI_API_KEY Secret."
+                                            "OpenAI + Chhotu AI: Connected securely."
                                         } else {
-                                            "Chhotu AI Built-in Engine: Online. Add OPENAI_API_KEY in AI Studio Secrets for full ChatGPT replies."
+                                            "Built-in Chhotu AI Engine Online • Add OPENAI_API_KEY in Admin AI Settings for live GPT."
                                         },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (openAiConnected) EmeraldVerified else AmberGold,
@@ -407,10 +580,13 @@ fun ChhotuAiAssistantScreen(
                                     )
                                 }
                                 if (user?.isAdmin == true) {
-                                    OutlinedButton(onClick = onOpenAdminControlCenter) {
-                                        Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    OutlinedButton(
+                                        onClick = onOpenAdminControlCenter,
+                                        border = BorderStroke(1.dp, NeonMint.copy(alpha = 0.6f))
+                                    ) {
+                                        Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = NeonMint, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Open Chhotu AI Control Center (17-Point Check)")
+                                        Text("Open Chhotu AI Control Center", color = NeonMint)
                                     }
                                 }
                             }
@@ -427,22 +603,30 @@ fun ChhotuAiAssistantScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
                     ) {
+                        if (!isUser) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_chhotu_robot_mascot),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.padding(end = 8.dp, top = 4.dp).size(28.dp).clip(CircleShape)
+                            )
+                        }
                         Surface(
                             shape = RoundedCornerShape(
-                                topStart = 16.dp,
-                                topEnd = 16.dp,
-                                bottomStart = if (isUser) 16.dp else 4.dp,
-                                bottomEnd = if (isUser) 4.dp else 16.dp
+                                topStart = 18.dp,
+                                topEnd = 18.dp,
+                                bottomStart = if (isUser) 18.dp else 4.dp,
+                                bottomEnd = if (isUser) 4.dp else 18.dp
                             ),
                             color = when {
-                                msg.sourceMode == "SECURITY_BLOCK" -> LotusCoral.copy(alpha = 0.16f)
-                                isUser -> SaffronFlame
-                                else -> MaterialTheme.colorScheme.surface
+                                msg.sourceMode == "SECURITY_BLOCK" -> LotusCoral.copy(alpha = 0.18f)
+                                isUser -> NeonBlueGlow
+                                else -> ChhotuNavyCard
                             },
-                            tonalElevation = if (isUser) 0.dp else 2.dp,
-                            modifier = Modifier.widthIn(max = 316.dp)
+                            border = if (isUser) null else BorderStroke(1.dp, ChhotuNavyBorder),
+                            modifier = Modifier.widthIn(max = 310.dp)
                         ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (!isUser) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -451,16 +635,18 @@ fun ChhotuAiAssistantScreen(
                                     ) {
                                         Text(
                                             text = when (msg.sourceMode) {
-                                                ChhotuAiBackendClient.SOURCE_OPENAI_CHATGPT -> "Chhotu AI • ChatGPT (OpenAI)"
+                                                ChhotuAiBackendClient.SOURCE_OPENAI_CHATGPT -> "Chhotu AI • ChatGPT"
+                                                ChhotuAiBackendClient.SOURCE_NOT_CONNECTED -> "Chhotu AI • Not Connected"
                                                 ChhotuAiBackendClient.SOURCE_IN_APP_CHHOTU -> "Chhotu AI • Built-in"
-                                                "SECURITY_BLOCK" -> "Chhotu AI • Security Policy"
-                                                else -> "Chhotu AI • Assistant"
+                                                "SECURITY_BLOCK" -> "Security Policy"
+                                                else -> "Chhotu AI"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = when (msg.sourceMode) {
                                                 "SECURITY_BLOCK" -> LotusCoral
-                                                ChhotuAiBackendClient.SOURCE_OPENAI_CHATGPT -> RoyalIndigo
+                                                ChhotuAiBackendClient.SOURCE_NOT_CONNECTED -> AmberGold
+                                                ChhotuAiBackendClient.SOURCE_OPENAI_CHATGPT -> NeonBlue
                                                 else -> SaffronFlame
                                             }
                                         )
@@ -468,45 +654,83 @@ fun ChhotuAiAssistantScreen(
                                             IconButton(
                                                 onClick = {
                                                     clipboardManager.setText(AnnotatedString(msg.text))
-                                                    onShowSnackbar(
-                                                        if (selectedLang == "hi") "जवाब कॉपी हो गया" else "Response copied"
-                                                    )
+                                                    onShowSnackbar(if (selectedLang == "hi") "जवाब कॉपी हो गया" else "Response copied")
                                                 },
                                                 modifier = Modifier.size(32.dp)
                                             ) {
-                                                Icon(
-                                                    Icons.Filled.ContentCopy,
-                                                    contentDescription = "Copy Chhotu AI response",
-                                                    modifier = Modifier.size(15.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy reply", modifier = Modifier.size(15.dp), tint = Color(0xFFB5C7EA))
                                             }
                                             IconButton(
                                                 onClick = { speakText(msg.text, msg.languageCode) },
                                                 modifier = Modifier.size(32.dp)
                                             ) {
-                                                Icon(
-                                                    Icons.AutoMirrored.Filled.VolumeUp,
-                                                    contentDescription = "Listen to Chhotu AI response",
-                                                    modifier = Modifier.size(16.dp),
-                                                    tint = SaffronFlame
+                                                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Listen", modifier = Modifier.size(16.dp), tint = NeonBlue)
+                                            }
+                                            if (onRegenerateMessage != null && !isBusy) {
+                                                IconButton(
+                                                    onClick = { onRegenerateMessage(msg.id, selectedLang) },
+                                                    modifier = Modifier.size(32.dp).testTag("regenerate_${msg.id}")
+                                                ) {
+                                                    Icon(Icons.Filled.Refresh, contentDescription = "Regenerate reply", modifier = Modifier.size(16.dp), tint = NeonMint)
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if (msg.attachmentName.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color.Black.copy(alpha = 0.25f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                if (msg.attachmentType == "IMAGE" && msg.attachmentUri.isNotBlank()) {
+                                                    AsyncImage(
+                                                        model = msg.attachmentUri,
+                                                        contentDescription = msg.attachmentName,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(6.dp))
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "📎 ${msg.attachmentName}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White
                                                 )
                                             }
                                         }
                                     }
                                 }
+
                                 SelectionContainer {
                                     Text(
                                         text = msg.text,
-                                        color = if (isUser) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        color = Color.White,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                 }
-                                Text(
-                                    text = timeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isUser) Color.White.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (msg.isEdited) "$timeLabel • Edited" else timeLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.72f)
+                                    )
+                                    if (isUser && onEditAndRegenerate != null && !isBusy) {
+                                        IconButton(
+                                            onClick = {
+                                                editingUserMessage = msg
+                                                editedText = msg.text
+                                            },
+                                            modifier = Modifier.size(28.dp).testTag("edit_msg_${msg.id}")
+                                        ) {
+                                            Icon(Icons.Filled.Edit, contentDescription = "Edit & Regenerate", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -515,42 +739,123 @@ fun ChhotuAiAssistantScreen(
                 if (isBusy) {
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = SaffronFlame)
-                            Text("Chhotu AI is checking...", style = MaterialTheme.typography.bodySmall)
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = NeonBlue)
+                            Text("Chhotu AI सोच रहा है...", style = MaterialTheme.typography.bodySmall, color = Color(0xFFB5C7EA))
                         }
                     }
                 }
             }
 
             if (isListening) {
-                Surface(
-                    color = SaffronFlame.copy(alpha = 0.14f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = SaffronFlame)
+                Surface(color = NeonBlueGlow.copy(alpha = 0.20f), modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = NeonBlue)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (selectedLang == "hi") "सुन रहा हूँ... हिन्दी या अंग्रेज़ी में बोलें" else "Listening... Speak in Hindi or English",
                             style = MaterialTheme.typography.labelMedium,
-                            color = SaffronFlame
+                            color = NeonBlue
                         )
                     }
                 }
             }
 
-            // Input Row with Voice Mic + Text + Send
-            Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+            if (pendingAttachmentName.isNotBlank()) {
+                Surface(
+                    color = ChhotuNavyCard,
+                    border = BorderStroke(1.dp, NeonBlue.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            if (pendingAttachmentType == "IMAGE") Icons.Filled.Image else Icons.Filled.AttachFile,
+                            contentDescription = null,
+                            tint = NeonBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = pendingAttachmentName,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = {
+                                pendingAttachmentName = ""
+                                pendingAttachmentUri = ""
+                                pendingAttachmentType = ""
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Remove attachment", tint = LotusCoral, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            // Input Dock: Photo Picker + File Attach + Text + Voice Mic + Send
+            Surface(color = ChhotuNavySurface, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    IconButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.size(44.dp).testTag("chhotu_attach_photo_btn")
+                    ) {
+                        Icon(Icons.Filled.Image, contentDescription = "Attach Photo for Vision AI", tint = Color(0xFFB5C7EA))
+                    }
+
+                    IconButton(
+                        onClick = {
+                            documentPickerLauncher.launch(arrayOf("text/*", "application/pdf", "*/*"))
+                        },
+                        modifier = Modifier.size(44.dp).testTag("chhotu_attach_file_btn")
+                    ) {
+                        Icon(Icons.Filled.AttachFile, contentDescription = "Attach Document", tint = Color(0xFFB5C7EA))
+                    }
+
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        placeholder = {
+                            Text(
+                                if (selectedLang == "hi") "अपना संदेश लिखें..." else "Ask Chhotu AI...",
+                                color = Color(0xFF8FA4CC),
+                                maxLines = 1
+                            )
+                        },
+                        singleLine = false,
+                        maxLines = 3,
+                        shape = RoundedCornerShape(18.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = ChhotuNavyCard,
+                            unfocusedContainerColor = ChhotuNavyCard,
+                            focusedBorderColor = NeonBlue,
+                            unfocusedBorderColor = ChhotuNavyBorder,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            cursorColor = NeonBlue
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("chhotu_chat_input")
+                    )
+
                     FilledIconButton(
                         onClick = {
                             if (isListening) {
@@ -569,8 +874,8 @@ fun ChhotuAiAssistantScreen(
                             }
                         },
                         colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = if (isListening) LotusCoral else SaffronFlame.copy(alpha = 0.16f),
-                            contentColor = if (isListening) Color.White else SaffronFlame
+                            containerColor = if (isListening) LotusCoral else ChhotuNavyCard,
+                            contentColor = if (isListening) Color.White else NeonBlue
                         ),
                         modifier = Modifier
                             .size(48.dp)
@@ -579,40 +884,57 @@ fun ChhotuAiAssistantScreen(
                         Icon(Icons.Filled.Mic, contentDescription = "Voice Input to Chhotu AI")
                     }
 
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        placeholder = {
-                            Text(
-                                if (selectedLang == "hi") "Chhotu AI से पूछें..." else "Ask Chhotu AI...",
-                                maxLines = 1
-                            )
-                        },
-                        singleLine = false,
-                        maxLines = 3,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("chhotu_chat_input")
-                    )
-
                     FilledIconButton(
                         onClick = {
                             val msg = inputText.trim()
                             if (msg.isNotEmpty()) {
                                 inputText = ""
-                                onSendMessage(msg, selectedLang)
+                                dispatchUserPrompt(msg)
                             }
                         },
                         enabled = inputText.isNotBlank() && !isBusy && settings.chhotuAiEnabled,
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = SaffronFlame),
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = NeonBlueGlow),
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("chhotu_send_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send to Chhotu AI")
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send to Chhotu AI", tint = Color.White)
                     }
                 }
             }
         }
+    }
+
+    editingUserMessage?.let { targetMsg ->
+        AlertDialog(
+            onDismissRequest = { editingUserMessage = null },
+            title = { Text("Edit Message & Regenerate") },
+            text = {
+                OutlinedTextField(
+                    value = editedText,
+                    onValueChange = { editedText = it },
+                    label = { Text("Update your prompt") },
+                    minLines = 2,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val next = editedText.trim()
+                        if (next.isNotEmpty()) {
+                            onEditAndRegenerate?.invoke(targetMsg.id, next, selectedLang)
+                        }
+                        editingUserMessage = null
+                    },
+                    enabled = editedText.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = NeonBlueGlow)
+                ) { Text("Update & Regenerate") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingUserMessage = null }) { Text("Cancel") }
+            }
+        )
     }
 }

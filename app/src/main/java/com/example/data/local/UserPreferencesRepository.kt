@@ -33,7 +33,15 @@ data class UserPreferences(
     val downloadedVideoIdsCsv: String = "",
     val privacySubscriptionsPrivate: Boolean = false,
     val privacyPlaylistsPrivate: Boolean = false,
-    val isSignedOut: Boolean = false
+    val isSignedOut: Boolean = false,
+    val appearanceMode: String = "DARK",
+    val fontSizeMode: String = "NORMAL",
+    val memoryEnabled: Boolean = true,
+    val aiResponseStyle: String = "BALANCED",
+    val aiResponseLanguage: String = "auto",
+    val aiAutoVoiceReply: Boolean = false,
+    val notifyAiUpdates: Boolean = true,
+    val notifySubscriptionAlerts: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -59,11 +67,20 @@ class UserPreferencesRepository(private val context: Context) {
         val PRIVACY_SUBS = booleanPreferencesKey("privacy_subs")
         val PRIVACY_PLAYLISTS = booleanPreferencesKey("privacy_playlists")
         val IS_SIGNED_OUT = booleanPreferencesKey("is_signed_out")
+        val APPEARANCE_MODE = stringPreferencesKey("appearance_mode")
+        val FONT_SIZE_MODE = stringPreferencesKey("font_size_mode")
+        val MEMORY_ENABLED = booleanPreferencesKey("memory_enabled")
+        val AI_RESPONSE_STYLE = stringPreferencesKey("ai_response_style")
+        val AI_RESPONSE_LANGUAGE = stringPreferencesKey("ai_response_language")
+        val AI_AUTO_VOICE_REPLY = booleanPreferencesKey("ai_auto_voice_reply")
+        val NOTIFY_AI_UPDATES = booleanPreferencesKey("notify_ai_updates")
+        val NOTIFY_SUBSCRIPTION_ALERTS = booleanPreferencesKey("notify_subscription_alerts")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+        val legacyDark = prefs[Keys.DARK_THEME] ?: true
         UserPreferences(
-            isDarkTheme = prefs[Keys.DARK_THEME] ?: true,
+            isDarkTheme = legacyDark,
             activeUserId = prefs[Keys.ACTIVE_USER_ID] ?: "user_founder",
             activeChannelId = prefs[Keys.ACTIVE_CHANNEL_ID] ?: "ch_bharattube_tech",
             preferredLanguage = prefs[Keys.PREFERRED_LANGUAGE] ?: "en",
@@ -83,12 +100,23 @@ class UserPreferencesRepository(private val context: Context) {
             downloadedVideoIdsCsv = prefs[Keys.DOWNLOADED_VIDEO_IDS] ?: "",
             privacySubscriptionsPrivate = prefs[Keys.PRIVACY_SUBS] ?: false,
             privacyPlaylistsPrivate = prefs[Keys.PRIVACY_PLAYLISTS] ?: false,
-            isSignedOut = prefs[Keys.IS_SIGNED_OUT] ?: false
+            isSignedOut = prefs[Keys.IS_SIGNED_OUT] ?: false,
+            appearanceMode = prefs[Keys.APPEARANCE_MODE] ?: if (legacyDark) "DARK" else "LIGHT",
+            fontSizeMode = prefs[Keys.FONT_SIZE_MODE] ?: "NORMAL",
+            memoryEnabled = prefs[Keys.MEMORY_ENABLED] ?: true,
+            aiResponseStyle = prefs[Keys.AI_RESPONSE_STYLE] ?: "BALANCED",
+            aiResponseLanguage = prefs[Keys.AI_RESPONSE_LANGUAGE] ?: "auto",
+            aiAutoVoiceReply = prefs[Keys.AI_AUTO_VOICE_REPLY] ?: false,
+            notifyAiUpdates = prefs[Keys.NOTIFY_AI_UPDATES] ?: true,
+            notifySubscriptionAlerts = prefs[Keys.NOTIFY_SUBSCRIPTION_ALERTS] ?: true
         )
     }
 
     suspend fun setDarkTheme(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.DARK_THEME] = enabled }
+        context.dataStore.edit {
+            it[Keys.DARK_THEME] = enabled
+            it[Keys.APPEARANCE_MODE] = if (enabled) "DARK" else "LIGHT"
+        }
     }
 
     suspend fun setActiveUser(uid: String) {
@@ -191,5 +219,41 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setSignedOut(signedOut: Boolean) {
         context.dataStore.edit { it[Keys.IS_SIGNED_OUT] = signedOut }
+    }
+
+    suspend fun setAppearanceMode(mode: String) {
+        context.dataStore.edit {
+            it[Keys.APPEARANCE_MODE] = mode
+            if (mode == "DARK") it[Keys.DARK_THEME] = true
+            else if (mode == "LIGHT") it[Keys.DARK_THEME] = false
+        }
+    }
+
+    suspend fun setFontSizeMode(mode: String) {
+        context.dataStore.edit { it[Keys.FONT_SIZE_MODE] = mode }
+    }
+
+    suspend fun setMemoryEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.MEMORY_ENABLED] = enabled }
+    }
+
+    suspend fun setAiResponseStyle(style: String) {
+        context.dataStore.edit { it[Keys.AI_RESPONSE_STYLE] = style }
+    }
+
+    suspend fun setAiResponseLanguage(lang: String) {
+        context.dataStore.edit { it[Keys.AI_RESPONSE_LANGUAGE] = lang }
+    }
+
+    suspend fun setAiAutoVoiceReply(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AI_AUTO_VOICE_REPLY] = enabled }
+    }
+
+    suspend fun setNotifyAiUpdates(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_AI_UPDATES] = enabled }
+    }
+
+    suspend fun setNotifySubscriptionAlerts(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_SUBSCRIPTION_ALERTS] = enabled }
     }
 }

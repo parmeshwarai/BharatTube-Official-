@@ -490,4 +490,20 @@ class BharatTubePlatformUnitTest {
         assertEquals(com.example.chhotuai.ChhotuAiBackendClient.SOURCE_IN_APP_CHHOTU, result.sourceMode)
         assertTrue(result.text.contains("Upload"))
     }
+
+    @Test
+    fun secureAiKeyVaultMasksAndRedactsKeysNeverExposingMiddleCharacters() {
+        val sampleKey = "sk-proj-abc123SECRET9999xyz4"
+        val masked = com.example.chhotuai.SecureAiKeyVault.maskApiKey(sampleKey)
+        assertTrue(masked.startsWith("sk-proj-"))
+        assertTrue(masked.endsWith("xyz4"))
+        assertFalse(masked.contains("SECRET9999"))
+        assertFalse(masked.contains(sampleKey))
+
+        val errorText = "Incorrect API key provided: sk-test998877secretkey1122 with Bearer sk-other123456"
+        val redacted = com.example.chhotuai.SecureAiKeyVault.redactApiKeys(errorText)
+        assertFalse(redacted.contains("sk-test998877secretkey1122"))
+        assertFalse(redacted.contains("sk-other123456"))
+        assertTrue(redacted.contains("[redacted"))
+    }
 }

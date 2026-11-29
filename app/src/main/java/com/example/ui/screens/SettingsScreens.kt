@@ -74,8 +74,28 @@ import com.example.ui.components.AppShareBottomSheet
 import com.example.ui.components.BharatTubeThumbnail
 import com.example.ui.components.ChannelLogoAvatar
 import com.example.ui.components.SwitchOrCreateAccountDialog
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.example.chhotuai.AiApiSettingsState
+import com.example.chhotuai.SystemHealthSnapshot
+import com.example.data.model.ChhotuCatalog
+import com.example.ui.components.AdminAiApiSettingsCard
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.ChhotuNavyBorder
+import com.example.ui.theme.ChhotuNavyCard
+import com.example.ui.theme.ChhotuNavyDeep
 import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.LotusCoral
+import com.example.ui.theme.NeonBlue
+import com.example.ui.theme.NeonBlueGlow
 import com.example.ui.theme.SaffronFlame
 
 private data class SettingsCategoryItem(
@@ -90,26 +110,40 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenSection: (String) -> Unit,
     onOpenSupport: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    user: UserProfileEntity? = null,
+    aiApiState: AiApiSettingsState = AiApiSettingsState(),
+    aiApiTestBusy: Boolean = false,
+    onSaveAiApiKey: (String, () -> Unit) -> Unit = { _, _ -> },
+    onTestAiApiConnection: (String?) -> Unit = {},
+    onClearAiApiKey: () -> Unit = {},
+    onOpenPlans: () -> Unit = {},
+    onOpenMemoryHistory: () -> Unit = {}
 ) {
     var showAppShareSheet by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
 
     val categories = remember {
         listOf(
-            SettingsCategoryItem("general", "General", Icons.Filled.Settings),
-            SettingsCategoryItem("account", "Account", Icons.Filled.AccountCircle),
-            SettingsCategoryItem("notifications", "Notifications", Icons.Filled.Notifications),
-            SettingsCategoryItem("playback", "Playback", Icons.Filled.PlayCircleOutline),
+            SettingsCategoryItem("account", "Account (मेरी प्रोफाइल)", Icons.Filled.AccountCircle),
+            SettingsCategoryItem("language", "Language (भाषा चुनें)", Icons.Filled.Language),
+            SettingsCategoryItem("appearance", "Appearance (थीम और डिज़ाइन)", Icons.Filled.Palette),
+            SettingsCategoryItem("notifications", "Notifications (सूचनाएं)", Icons.Filled.Notifications),
+            SettingsCategoryItem("privacy", "Privacy & Security (गोपनीयता और सुरक्षा)", Icons.Filled.Security),
+            SettingsCategoryItem("memory", "Memory (मेमोरी सेटिंग्स)", Icons.Filled.Memory),
+            SettingsCategoryItem("ai_settings", "AI Settings (AI व्यवहार व स्टाइल)", Icons.Filled.SmartToy),
+            SettingsCategoryItem("ai_status", "AI/API Status (AI सेवाओं की स्थिति)", Icons.Filled.Build),
+            SettingsCategoryItem("general", "General & Region", Icons.Filled.Settings),
+            SettingsCategoryItem("playback", "BharatTube Playback", Icons.Filled.PlayCircleOutline),
             SettingsCategoryItem("downloads", "Downloads", Icons.Filled.Download),
-            SettingsCategoryItem("privacy", "Privacy", Icons.Filled.Security),
             SettingsCategoryItem("history_privacy", "History and Privacy", Icons.Filled.History),
-            SettingsCategoryItem("connected_apps", "Connected Apps", Icons.Filled.Link)
+            SettingsCategoryItem("connected_apps", "Connected Apps", Icons.Filled.Link),
+            SettingsCategoryItem("about", "About (ऐप की जानकारी)", Icons.Filled.Info)
         )
     }
 
     Scaffold(
-        containerColor = Color(0xFF0E1016),
+        containerColor = ChhotuNavyDeep,
         topBar = {
             TopAppBar(
                 title = {
@@ -125,7 +159,7 @@ fun SettingsScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0E1016))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = ChhotuNavyDeep)
             )
         }
     ) { padding ->
@@ -135,12 +169,53 @@ fun SettingsScreen(
                 .padding(padding),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            if (user?.isAdmin == true) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ChhotuNavyCard,
+                        border = BorderStroke(1.dp, EmeraldVerified.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "AI API Settings (Admin Only)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberGold
+                            )
+                            AdminAiApiSettingsCard(
+                                isAdmin = user.isAdmin,
+                                apiState = aiApiState,
+                                isTesting = aiApiTestBusy,
+                                onSaveKey = onSaveAiApiKey,
+                                onTestConnection = onTestAiApiConnection,
+                                onClearKey = onClearAiApiKey,
+                                darkOwnerStyle = true
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                SettingsCategoryRow(
+                    icon = Icons.Filled.WorkspacePremium,
+                    title = "Plans & Usage (प्लान और उपयोग)",
+                    tag = "settings_item_plans",
+                    onClick = onOpenPlans
+                )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.06f), thickness = 0.8.dp)
+            }
+
             items(categories, key = { it.id }) { cat ->
                 SettingsCategoryRow(
                     icon = cat.icon,
                     title = cat.title,
                     tag = "settings_item_${cat.id}",
-                    onClick = { onOpenSection(cat.id) }
+                    onClick = {
+                        if (cat.id == "memory") onOpenMemoryHistory() else onOpenSection(cat.id)
+                    }
                 )
                 HorizontalDivider(
                     color = Color.White.copy(alpha = 0.06f),
@@ -151,7 +226,7 @@ fun SettingsScreen(
             item {
                 SettingsCategoryRow(
                     icon = Icons.AutoMirrored.Filled.HelpOutline,
-                    title = "Help and Feedback",
+                    title = "Help & Support (मदद और सहायता)",
                     tag = "settings_item_help_feedback",
                     onClick = onOpenSupport
                 )
@@ -365,15 +440,32 @@ fun SettingDetailScreen(
     onSignOut: () -> Unit,
     onOpenAuth: () -> Unit = {},
     onOpenTerms: () -> Unit = {},
-    onOpenPrivacy: () -> Unit = {}
+    onOpenPrivacy: () -> Unit = {},
+    healthSnapshot: SystemHealthSnapshot? = null,
+    onSetAppearanceMode: (String) -> Unit = {},
+    onSetFontSizeMode: (String) -> Unit = {},
+    onSetMemoryEnabled: (Boolean) -> Unit = {},
+    onSetAiResponseStyle: (String) -> Unit = {},
+    onSetAiResponseLanguage: (String) -> Unit = {},
+    onSetAiAutoVoiceReply: (Boolean) -> Unit = {},
+    onSetNotifyAiUpdates: (Boolean) -> Unit = {},
+    onSetNotifySubscriptionAlerts: (Boolean) -> Unit = {},
+    onChangePassword: (currentPassword: String, newPassword: String, onDone: () -> Unit) -> Unit = { _, _, _ -> },
+    onDeleteAccount: () -> Unit = {},
+    onOpenMemoryManager: () -> Unit = {}
 ) {
     val screenTitle = when (sectionId) {
-        "general" -> "General"
+        "general" -> "General & Region"
         "account" -> "Account"
+        "language" -> "App Language"
+        "appearance" -> "Appearance & Font Size"
+        "ai_settings" -> "AI Settings"
+        "ai_status" -> "AI / API Status"
+        "about" -> "About Chhotu AI"
         "notifications" -> "Notifications"
         "playback" -> "Playback"
         "downloads" -> "Downloads"
-        "privacy" -> "Privacy"
+        "privacy" -> "Privacy & Security"
         "history_privacy" -> "History and Privacy"
         else -> "Connected Apps"
     }
@@ -382,9 +474,13 @@ fun SettingDetailScreen(
     var showCountryDialog by remember { mutableStateOf(false) }
     var showSwitchDialog by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var currentPwInput by remember { mutableStateOf("") }
+    var newPwInput by remember { mutableStateOf("") }
+    var confirmDeleteDialog by remember { mutableStateOf(false) }
 
     Scaffold(
-        containerColor = Color(0xFF0E1016),
+        containerColor = ChhotuNavyDeep,
         topBar = {
             TopAppBar(
                 title = {
@@ -400,7 +496,7 @@ fun SettingDetailScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF0E1016))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = ChhotuNavyDeep)
             )
         }
     ) { padding ->
@@ -510,6 +606,13 @@ fun SettingDetailScreen(
                             onClick = onOpenCreatorStudio
                         )
                     }
+                    item {
+                        SettingsActionCard(
+                            title = "Change Password",
+                            subtitle = "Update your account password securely",
+                            onClick = { showChangePasswordDialog = true }
+                        )
+                    }
                     if (user != null) {
                         item {
                             SettingsSwitchCard(
@@ -535,15 +638,229 @@ fun SettingDetailScreen(
                             Text("Sign Out", fontWeight = FontWeight.Bold)
                         }
                     }
+                    if (user?.isAdmin != true) {
+                        item {
+                            OutlinedButton(
+                                onClick = { confirmDeleteDialog = true },
+                                border = BorderStroke(1.dp, LotusCoral.copy(alpha = 0.6f)),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Delete Account", color = LotusCoral, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                "language" -> {
+                    item {
+                        Text(
+                            text = "Select App Language (20 Languages)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    items(BharatTubeCatalog.initialLanguages) { lang ->
+                        val selected = prefs.preferredLanguage == lang.code
+                        Surface(
+                            onClick = { onSelectLanguage(lang.code) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) NeonBlueGlow.copy(alpha = 0.22f) else ChhotuNavyCard,
+                            border = BorderStroke(1.dp, if (selected) NeonBlue else ChhotuNavyBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(lang.nativeName, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text("${lang.englishName} (${lang.code.uppercase()})", color = Color(0xFF9EB4DB), style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (selected) {
+                                    Text("Active", color = NeonBlue, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "appearance" -> {
+                    item {
+                        Surface(shape = RoundedCornerShape(16.dp), color = ChhotuNavyCard, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Theme Mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("DARK" to "Dark", "LIGHT" to "Light", "SYSTEM" to "System").forEach { (mode, label) ->
+                                        FilterChip(
+                                            selected = prefs.appearanceMode == mode,
+                                            onClick = { onSetAppearanceMode(mode) },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Surface(shape = RoundedCornerShape(16.dp), color = ChhotuNavyCard, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Font Size", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("SMALL" to "Small", "NORMAL" to "Normal", "LARGE" to "Large").forEach { (sz, label) ->
+                                        FilterChip(
+                                            selected = prefs.fontSizeMode == sz,
+                                            onClick = { onSetFontSizeMode(sz) },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "ai_settings" -> {
+                    item {
+                        SettingsSwitchCard(
+                            title = "Chhotu AI Memory",
+                            subtitle = "Remember your preferences and helpful details across chats",
+                            checked = prefs.memoryEnabled,
+                            onCheckedChange = onSetMemoryEnabled
+                        )
+                    }
+                    item {
+                        SettingsActionCard(
+                            title = "Manage Saved Memories",
+                            subtitle = "View, add, edit or clear Chhotu AI memories",
+                            onClick = onOpenMemoryManager
+                        )
+                    }
+                    item {
+                        Surface(shape = RoundedCornerShape(16.dp), color = ChhotuNavyCard, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("AI Response Style", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("CONCISE" to "Concise", "BALANCED" to "Balanced", "DETAILED" to "Detailed").forEach { (styleId, label) ->
+                                        FilterChip(
+                                            selected = prefs.aiResponseStyle == styleId,
+                                            onClick = { onSetAiResponseStyle(styleId) },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Surface(shape = RoundedCornerShape(16.dp), color = ChhotuNavyCard, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("AI Response Language", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("auto" to "Auto", "hi" to "हिन्दी", "en" to "English").forEach { (code, label) ->
+                                        FilterChip(
+                                            selected = prefs.aiResponseLanguage == code,
+                                            onClick = { onSetAiResponseLanguage(code) },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        SettingsSwitchCard(
+                            title = "Auto Voice Reply (TTS)",
+                            subtitle = "Automatically read Chhotu AI answers aloud",
+                            checked = prefs.aiAutoVoiceReply,
+                            onCheckedChange = onSetAiAutoVoiceReply
+                        )
+                    }
+                }
+
+                "ai_status" -> {
+                    val openAiOk = healthSnapshot?.backendState?.openAiConfigured == true
+                    item {
+                        ConnectedAppStatusCard(
+                            title = "OpenAI ChatGPT & Vision",
+                            subtitle = if (openAiOk) "Connected securely via Admin/Secrets configuration" else "Not Connected (Built-in Chhotu AI active)",
+                            status = if (openAiOk) "Connected" else "Not Connected",
+                            statusColor = if (openAiOk) EmeraldVerified else AmberGold,
+                            icon = Icons.Filled.SmartToy,
+                            onClick = onOpenChhotuAi
+                        )
+                    }
+                    item {
+                        ConnectedAppStatusCard(
+                            title = "Built-in Chhotu AI Core",
+                            subtitle = "On-device Hindi & English assistant, coding & creator tools",
+                            status = "Connected",
+                            statusColor = EmeraldVerified,
+                            icon = Icons.Filled.SmartToy,
+                            onClick = onOpenChhotuAi
+                        )
+                    }
+                    item {
+                        ConnectedAppStatusCard(
+                            title = "Video & Music Generator APIs",
+                            subtitle = "Requires external media AI API provider connection",
+                            status = "Not Connected",
+                            statusColor = AmberGold,
+                            icon = Icons.Filled.Build,
+                            onClick = {}
+                        )
+                    }
+                    item {
+                        ConnectedAppStatusCard(
+                            title = "Live Internet Search API",
+                            subtitle = "Requires external live web search API connection",
+                            status = "Not Connected",
+                            statusColor = AmberGold,
+                            icon = Icons.Filled.Language,
+                            onClick = {}
+                        )
+                    }
+                }
+
+                "about" -> {
+                    item {
+                        Surface(shape = RoundedCornerShape(16.dp), color = ChhotuNavyCard, modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Chhotu AI • Version 1.5", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = NeonBlue)
+                                Text("आपका अपना स्मार्ट AI असिस्टेंट • Built with BharatTube Creator Platform", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                                Text("• 14 Smart AI Tools including Chat, Coding, Translation, Image Gen/Vision & Creator Studio\n• Built-in privacy isolation per user profile", style = MaterialTheme.typography.bodySmall, color = Color(0xFFB5C7EA))
+                            }
+                        }
+                    }
+                    item {
+                        SettingsActionCard("Terms of Service", "Usage rules & creator guidelines", onOpenTerms)
+                    }
+                    item {
+                        SettingsActionCard("Privacy Policy", "How Chhotu AI protects your data", onOpenPrivacy)
+                    }
                 }
 
                 "notifications" -> {
                     item {
                         SettingsSwitchCard(
                             title = "Push Notifications",
-                            subtitle = "Receive alerts from BharatTube channels and updates",
+                            subtitle = "Receive alerts from Chhotu AI and BharatTube",
                             checked = prefs.pushNotificationsOptIn,
                             onCheckedChange = onSetPushOptIn
+                        )
+                    }
+                    item {
+                        SettingsSwitchCard(
+                            title = "AI Updates & Feature Alerts",
+                            subtitle = "Notify when Chhotu AI models or tools are updated",
+                            checked = prefs.notifyAiUpdates,
+                            onCheckedChange = onSetNotifyAiUpdates
+                        )
+                    }
+                    item {
+                        SettingsSwitchCard(
+                            title = "Subscription & Usage Alerts",
+                            subtitle = "Notify about plan activations, expiry & quota resets",
+                            checked = prefs.notifySubscriptionAlerts,
+                            onCheckedChange = onSetNotifySubscriptionAlerts
                         )
                     }
                     item {
@@ -573,7 +890,7 @@ fun SettingDetailScreen(
                     item {
                         SettingsActionCard(
                             title = "View All Notifications",
-                            subtitle = "Open your BharatTube notifications inbox",
+                            subtitle = "Open your notifications inbox",
                             onClick = onOpenNotificationsCenter
                         )
                     }
@@ -951,6 +1268,69 @@ fun SettingDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmClearHistory = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showChangePasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showChangePasswordDialog = false },
+            title = { Text("Change Password") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = currentPwInput,
+                        onValueChange = { currentPwInput = it },
+                        label = { Text("Current Password (if set)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPwInput,
+                        onValueChange = { newPwInput = it },
+                        label = { Text("New Password (min 6 chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onChangePassword(currentPwInput, newPwInput) {
+                            currentPwInput = ""
+                            newPwInput = ""
+                            showChangePasswordDialog = false
+                        }
+                    },
+                    enabled = newPwInput.length >= 6
+                ) { Text("Update Password") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChangePasswordDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (confirmDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteDialog = false },
+            title = { Text("Delete Account Permanently?") },
+            text = { Text("This deletes your local account, saved chats, and memories on this device.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDeleteDialog = false
+                        onDeleteAccount()
+                        onBack()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = LotusCoral)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteDialog = false }) { Text("Cancel") }
             }
         )
     }

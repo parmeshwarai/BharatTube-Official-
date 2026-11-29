@@ -61,10 +61,18 @@ import androidx.navigation.navArgument
 import com.example.ads.AdMobInterstitialController
 import com.example.data.model.VideoEntity
 import com.example.data.model.VideoFormat
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.example.ui.components.BharatTab
 import com.example.ui.components.BharatTubeBottomBar
 import com.example.ui.components.BharatTubeLogoMark
 import com.example.ui.components.BharatTubeTopBar
+import com.example.ui.components.ChhotuBottomBar
+import com.example.ui.components.ChhotuBottomTab
+import com.example.ui.components.ChhotuNavigationDrawerContent
 import com.example.ui.components.CreateOptionsBottomSheet
 import com.example.ui.components.SwitchOrCreateAccountDialog
 import com.example.ui.screens.AboutChannelScreen
@@ -76,6 +84,12 @@ import com.example.ui.screens.ChannelScreen
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.ChhotuAdminCenterScreen
 import com.example.ui.screens.ChhotuAiAssistantScreen
+import com.example.ui.screens.ChhotuHistoryMemoryScreen
+import com.example.ui.screens.ChhotuHomeScreen
+import com.example.ui.screens.ChhotuPlansUsageScreen
+import com.example.ui.screens.ChhotuProfileScreen
+import com.example.ui.screens.ChhotuToolWorkspaceScreen
+import com.example.ui.screens.ChhotuToolsHubScreen
 import com.example.ui.screens.CreateChannelScreen
 import com.example.ui.screens.CreatePostScreen
 import com.example.ui.screens.CreatorStudioScreen
@@ -119,7 +133,11 @@ class MainActivity : ComponentActivity() {
             val viewModel: BharatTubeViewModel = viewModel(factory = BharatTubeViewModel.Factory)
             val prefs by viewModel.preferences.collectAsStateWithLifecycle()
 
-            BharatTubeTheme(darkTheme = prefs.isDarkTheme) {
+            BharatTubeTheme(
+                darkTheme = prefs.isDarkTheme,
+                appearanceMode = prefs.appearanceMode,
+                fontSizeMode = prefs.fontSizeMode
+            ) {
                 BharatTubeApp(
                     viewModel = viewModel,
                     activity = this,
@@ -177,11 +195,25 @@ fun BharatTubeApp(
     val communityPosts by viewModel.communityPosts.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val chhotuChatHistory by viewModel.chhotuChatHistory.collectAsStateWithLifecycle()
+    val chhotuSessions by viewModel.chhotuSessions.collectAsStateWithLifecycle()
+    val activeChhotuSessionId by viewModel.activeChhotuSessionId.collectAsStateWithLifecycle()
+    val activeSessionMessages by viewModel.activeSessionMessages.collectAsStateWithLifecycle()
+    val chhotuMemories by viewModel.chhotuMemories.collectAsStateWithLifecycle()
+    val subscriptionState by viewModel.subscriptionState.collectAsStateWithLifecycle()
+    val subscriptionPayments by viewModel.subscriptionPayments.collectAsStateWithLifecycle()
+    val allSubscriptionStates by viewModel.allSubscriptionStates.collectAsStateWithLifecycle()
+    val allSubscriptionPayments by viewModel.allSubscriptionPayments.collectAsStateWithLifecycle()
+    val toolUsageLogs by viewModel.toolUsageLogs.collectAsStateWithLifecycle()
     val chhotuErrorReports by viewModel.chhotuErrorReports.collectAsStateWithLifecycle()
     val systemHealthSnapshot by viewModel.systemHealthSnapshot.collectAsStateWithLifecycle()
     val chhotuBusy by viewModel.chhotuBusy.collectAsStateWithLifecycle()
+    val aiApiSettingsState by viewModel.aiApiSettingsState.collectAsStateWithLifecycle()
+    val aiApiTestBusy by viewModel.aiApiTestBusy.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let {
@@ -221,81 +253,282 @@ fun BharatTubeApp(
     val boostedUserIds = remember(allUsers) { allUsers.associate { it.uid to it.boostPercent } }
     val isAppBlockedForNonOwner = (!settings.appEnabled || settings.maintenanceMode) && currentUser?.isAdmin != true
 
-    val topLevelRoutes = setOf(
+    val chhotuTopLevelRoutes = ChhotuBottomTab.entries.map { it.route }.toSet()
+    val bharatTubeBottomRoutes = setOf(
         BharatTab.HOME.route,
+        "bharattube_home",
         BharatTab.SHORTS.route,
         BharatTab.LIVE.route,
         BharatTab.PROFILE.route
     )
-    val isTopLevel = currentRoute in topLevelRoutes || currentRoute?.startsWith("shorts") == true
-    val showTopBar = currentRoute in setOf(
+    val isChhotuTab = currentRoute in chhotuTopLevelRoutes
+    val isBharatTubeTopLevel = currentRoute in bharatTubeBottomRoutes || currentRoute?.startsWith("shorts") == true
+    val showBharatTubeTopBar = currentRoute in setOf(
         BharatTab.HOME.route,
+        "bharattube_home",
         BharatTab.LIVE.route,
         "subscriptions",
         "explore"
     )
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            if (showTopBar) {
-                BharatTubeTopBar(
-                    unreadNotificationCount = notifications.count { !it.isRead },
-                    onChhotuAiClick = { navController.navigate("chhotu_ai") },
-                    onNotificationsClick = { navController.navigate("notifications") },
-                    onSearchClick = { navController.navigate("search") }
-                )
-            }
-        },
-        bottomBar = {
-            if (isTopLevel) {
-                val activeTabRoute = if (currentRoute?.startsWith("shorts") == true) BharatTab.SHORTS.route else currentRoute
-                BharatTubeBottomBar(
-                    currentRoute = activeTabRoute,
-                    onSelectTab = { tab ->
-                        navController.navigate(tab.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                    onCreateClick = { showCreateSheet = true }
-                )
-            }
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ChhotuNavigationDrawerContent(
+                user = currentUser,
+                currentRoute = currentRoute,
+                onNavigate = { targetRoute ->
+                    navController.navigate(targetRoute) {
+                        launchSingleTop = true
+                    }
+                },
+                onCloseDrawer = {
+                    drawerScope.launch { drawerState.close() }
+                }
+            )
         }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            NavHost(
-                navController = navController,
-                startDestination = BharatTab.HOME.route
-            ) {
-                composable(BharatTab.HOME.route) {
-                    HomeScreen(
-                        recommendedVideos = recommendedVideos,
-                        shorts = shortsFeed,
-                        liveStreams = liveStreams,
-                        channels = allChannels,
-                        selectedCategory = selectedCategory,
-                        settings = settings,
-                        countryCode = prefs.preferredCountry,
-                        languageCode = prefs.preferredLanguage,
-                        onSelectCategory = viewModel::selectCategory,
-                        onOpenVideo = openVideoWithAd,
-                        onOpenShort = { idx -> navController.navigate("shorts?index=$idx") },
-                        onOpenLive = openVideoWithAd,
-                        onOpenChannel = { chId -> navController.navigate("channel/$chId") },
-                        onToggleWatchLater = viewModel::toggleWatchLater,
-                        onOpenCreateChannel = { navController.navigate("create_channel") },
-                        onOpenSubscriptionsFeed = { navController.navigate("subscriptions") },
-                        onOpenTrending = { navController.navigate("explore") },
-                        onReportVideo = { reportTargetVideo = it },
-                        onShareVideo = shareVideoIntent
+    ) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                if (showBharatTubeTopBar) {
+                    BharatTubeTopBar(
+                        unreadNotificationCount = notifications.count { !it.isRead },
+                        onChhotuAiClick = { navController.navigate("chhotu_ai") },
+                        onNotificationsClick = { navController.navigate("notifications") },
+                        onSearchClick = { navController.navigate("search") }
                     )
                 }
+            },
+            bottomBar = {
+                when {
+                    isChhotuTab -> {
+                        ChhotuBottomBar(
+                            currentRoute = currentRoute,
+                            onSelectTab = { tab ->
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                        )
+                    }
+                    isBharatTubeTopLevel -> {
+                        val activeTabRoute = when {
+                            currentRoute?.startsWith("shorts") == true -> BharatTab.SHORTS.route
+                            currentRoute == "bharattube_home" -> BharatTab.HOME.route
+                            else -> currentRoute
+                        }
+                        BharatTubeBottomBar(
+                            currentRoute = activeTabRoute,
+                            onSelectTab = { tab ->
+                                navController.navigate(tab.route) {
+                                    popUpTo("bharattube_home") { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            onCreateClick = { showCreateSheet = true }
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                NavHost(
+                    navController = navController,
+                    startDestination = "chhotu_home"
+                ) {
+                    composable("chhotu_home") {
+                        ChhotuHomeScreen(
+                            user = currentUser,
+                            settings = settings,
+                            healthSnapshot = systemHealthSnapshot,
+                            unreadNotificationCount = notifications.count { !it.isRead },
+                            onOpenDrawer = { drawerScope.launch { drawerState.open() } },
+                            onOpenPlans = { navController.navigate("chhotu_plans") },
+                            onOpenNotifications = { navController.navigate("notifications") },
+                            onQuickAsk = { prompt ->
+                                val lang = if (prefs.preferredLanguage == "hi") "hi" else "en"
+                                viewModel.sendChhotuSessionMessage(
+                                    text = prompt,
+                                    languageCode = lang,
+                                    forceNewSession = true
+                                )
+                                navController.navigate("chhotu_ai") { launchSingleTop = true }
+                            },
+                            onOpenTool = { toolId ->
+                                if (toolId == "ai_chat") {
+                                    navController.navigate("chhotu_ai") { launchSingleTop = true }
+                                } else {
+                                    navController.navigate("chhotu_tool/$toolId")
+                                }
+                            },
+                            onOpenAllTools = { navController.navigate("chhotu_tools") { launchSingleTop = true } },
+                            onOpenBharatTubeFeed = { navController.navigate("bharattube_home") { launchSingleTop = true } },
+                            onOpenShorts = { navController.navigate(BharatTab.SHORTS.route) { launchSingleTop = true } },
+                            onOpenStudio = { navController.navigate("studio") },
+                            onOpenOwnerControlCenter = { navController.navigate("admin") }
+                        )
+                    }
+
+                    composable("chhotu_tools") {
+                        ChhotuToolsHubScreen(
+                            settings = settings,
+                            healthSnapshot = systemHealthSnapshot,
+                            onOpenTool = { toolId ->
+                                if (toolId == "ai_chat") {
+                                    navController.navigate("chhotu_ai") { launchSingleTop = true }
+                                } else {
+                                    navController.navigate("chhotu_tool/$toolId")
+                                }
+                            },
+                            onOpenSettings = { navController.navigate("settings") }
+                        )
+                    }
+
+                    composable(
+                        route = "chhotu_tool/{toolId}",
+                        arguments = listOf(navArgument("toolId") { type = NavType.StringType })
+                    ) { entry ->
+                        val toolId = entry.arguments?.getString("toolId") ?: "ai_chat"
+                        ChhotuToolWorkspaceScreen(
+                            toolId = toolId,
+                            user = currentUser,
+                            settings = settings,
+                            subscriptionState = subscriptionState,
+                            healthSnapshot = systemHealthSnapshot,
+                            isBusy = chhotuBusy,
+                            defaultLanguage = prefs.preferredLanguage,
+                            onBack = { navController.popBackStack() },
+                            onOpenFullChat = { navController.navigate("chhotu_ai") { launchSingleTop = true } },
+                            onOpenPlans = { navController.navigate("chhotu_plans") },
+                            onOpenAdminCenter = { navController.navigate("chhotu_admin") },
+                            onRunTextPrompt = { prompt, lang, aName, aUri, aType ->
+                                viewModel.sendChhotuSessionMessage(
+                                    text = prompt,
+                                    languageCode = lang,
+                                    attachmentName = aName,
+                                    attachmentUri = aUri,
+                                    attachmentType = aType,
+                                    toolId = toolId,
+                                    forceNewSession = true
+                                )
+                            },
+                            onRunImageGen = viewModel::runImageGenerator,
+                            onRunImageUnderstanding = viewModel::runImageUnderstanding,
+                            onAttemptVideoOrMusic = viewModel::attemptVideoOrMusicTool,
+                            onRunSystemCheck = { viewModel.runChhotuHealthCheck(manualTrigger = true) },
+                            onReadDocSnippet = viewModel::readDocumentSnippet,
+                            onShowSnackbar = viewModel::showMessage
+                        )
+                    }
+
+                    composable("chhotu_history") {
+                        ChhotuHistoryMemoryScreen(
+                            sessions = chhotuSessions,
+                            memories = chhotuMemories,
+                            memoryEnabled = prefs.memoryEnabled,
+                            onOpenSession = { sid ->
+                                viewModel.selectChhotuSession(sid)
+                                navController.navigate("chhotu_ai") { launchSingleTop = true }
+                            },
+                            onRenameSession = viewModel::renameChhotuSession,
+                            onDeleteSession = viewModel::deleteChhotuSession,
+                            onClearAllHistory = viewModel::clearChhotuHistory,
+                            onToggleMemoryEnabled = viewModel::setMemoryEnabled,
+                            onSaveMemory = viewModel::saveChhotuMemory,
+                            onDeleteMemory = viewModel::deleteChhotuMemory,
+                            onClearAllMemory = viewModel::clearAllChhotuMemories
+                        )
+                    }
+
+                    composable("chhotu_plans") {
+                        ChhotuPlansUsageScreen(
+                            subscriptionState = subscriptionState,
+                            payments = subscriptionPayments,
+                            settings = settings,
+                            onBack = { navController.popBackStack() },
+                            onUpgradeVideoPlan = viewModel::upgradeVideoPlan,
+                            onUpgradeMusicPlan = viewModel::upgradeMusicPlan
+                        )
+                    }
+
+                    composable("chhotu_profile") {
+                        ChhotuProfileScreen(
+                            user = currentUser,
+                            allUsers = allUsers,
+                            prefs = prefs,
+                            subscriptionState = subscriptionState,
+                            payments = subscriptionPayments,
+                            onUpdateProfile = viewModel::updateUserProfile,
+                            onSwitchUser = viewModel::switchUser,
+                            onCreateLocalAccount = viewModel::createLocalAccount,
+                            onOpenPlans = { navController.navigate("chhotu_plans") },
+                            onOpenSettings = { navController.navigate("settings") },
+                            onOpenSupport = { navController.navigate("support") },
+                            onOpenAuth = { navController.navigate("auth") },
+                            onOpenBharatTubeProfile = { navController.navigate(BharatTab.PROFILE.route) },
+                            onOpenCreatorStudio = { navController.navigate("studio") },
+                            onOpenChhotuAdmin = { navController.navigate("chhotu_admin") },
+                            onOpenOwnerControlCenter = { navController.navigate("admin") },
+                            onSignOut = viewModel::signOut,
+                            onDeleteAccount = { viewModel.deleteCurrentAccount() }
+                        )
+                    }
+
+                    composable("bharattube_home") {
+                        HomeScreen(
+                            recommendedVideos = recommendedVideos,
+                            shorts = shortsFeed,
+                            liveStreams = liveStreams,
+                            channels = allChannels,
+                            selectedCategory = selectedCategory,
+                            settings = settings,
+                            countryCode = prefs.preferredCountry,
+                            languageCode = prefs.preferredLanguage,
+                            onSelectCategory = viewModel::selectCategory,
+                            onOpenVideo = openVideoWithAd,
+                            onOpenShort = { idx -> navController.navigate("shorts?index=$idx") },
+                            onOpenLive = openVideoWithAd,
+                            onOpenChannel = { chId -> navController.navigate("channel/$chId") },
+                            onToggleWatchLater = viewModel::toggleWatchLater,
+                            onOpenCreateChannel = { navController.navigate("create_channel") },
+                            onOpenSubscriptionsFeed = { navController.navigate("subscriptions") },
+                            onOpenTrending = { navController.navigate("explore") },
+                            onReportVideo = { reportTargetVideo = it },
+                            onShareVideo = shareVideoIntent
+                        )
+                    }
+
+                    composable(BharatTab.HOME.route) {
+                        HomeScreen(
+                            recommendedVideos = recommendedVideos,
+                            shorts = shortsFeed,
+                            liveStreams = liveStreams,
+                            channels = allChannels,
+                            selectedCategory = selectedCategory,
+                            settings = settings,
+                            countryCode = prefs.preferredCountry,
+                            languageCode = prefs.preferredLanguage,
+                            onSelectCategory = viewModel::selectCategory,
+                            onOpenVideo = openVideoWithAd,
+                            onOpenShort = { idx -> navController.navigate("shorts?index=$idx") },
+                            onOpenLive = openVideoWithAd,
+                            onOpenChannel = { chId -> navController.navigate("channel/$chId") },
+                            onToggleWatchLater = viewModel::toggleWatchLater,
+                            onOpenCreateChannel = { navController.navigate("create_channel") },
+                            onOpenSubscriptionsFeed = { navController.navigate("subscriptions") },
+                            onOpenTrending = { navController.navigate("explore") },
+                            onReportVideo = { reportTargetVideo = it },
+                            onShareVideo = shareVideoIntent
+                        )
+                    }
 
                 composable(BharatTab.LIVE.route) {
                     LiveFeedScreen(
@@ -671,7 +904,15 @@ fun BharatTubeApp(
                         onBack = { navController.popBackStack() },
                         onOpenSection = { section -> navController.navigate("settings/$section") },
                         onOpenSupport = { navController.navigate("support") },
-                        onSignOut = viewModel::signOut
+                        onSignOut = viewModel::signOut,
+                        user = currentUser,
+                        aiApiState = aiApiSettingsState,
+                        aiApiTestBusy = aiApiTestBusy,
+                        onSaveAiApiKey = viewModel::saveAdminOpenAiKey,
+                        onTestAiApiConnection = viewModel::testAdminOpenAiConnection,
+                        onClearAiApiKey = viewModel::clearAdminOpenAiKey,
+                        onOpenPlans = { navController.navigate("chhotu_plans") },
+                        onOpenMemoryHistory = { navController.navigate("chhotu_history") }
                     )
                 }
 
@@ -724,7 +965,19 @@ fun BharatTubeApp(
                         onSignOut = viewModel::signOut,
                         onOpenAuth = { navController.navigate("auth") },
                         onOpenTerms = { navController.navigate("support?tab=2") },
-                        onOpenPrivacy = { navController.navigate("support?tab=3") }
+                        onOpenPrivacy = { navController.navigate("support?tab=3") },
+                        healthSnapshot = systemHealthSnapshot,
+                        onSetAppearanceMode = viewModel::setAppearanceMode,
+                        onSetFontSizeMode = viewModel::setFontSizeMode,
+                        onSetMemoryEnabled = viewModel::setMemoryEnabled,
+                        onSetAiResponseStyle = viewModel::setAiResponseStyle,
+                        onSetAiResponseLanguage = viewModel::setAiResponseLanguage,
+                        onSetAiAutoVoiceReply = viewModel::setAiAutoVoiceReply,
+                        onSetNotifyAiUpdates = viewModel::setNotifyAiUpdates,
+                        onSetNotifySubscriptionAlerts = viewModel::setNotifySubscriptionAlerts,
+                        onChangePassword = viewModel::changePassword,
+                        onDeleteAccount = { viewModel.deleteCurrentAccount() },
+                        onOpenMemoryManager = { navController.navigate("chhotu_history") }
                     )
                 }
 
@@ -888,7 +1141,12 @@ fun BharatTubeApp(
                         onUpdatePayoutStatus = viewModel::updatePayoutStatus,
                         onResolveReport = viewModel::resolveReport,
                         onSetChannelVerified = viewModel::setChannelVerified,
-                        onSetChannelMonetization = viewModel::setChannelMonetization
+                        onSetChannelMonetization = viewModel::setChannelMonetization,
+                        aiApiState = aiApiSettingsState,
+                        aiApiTestBusy = aiApiTestBusy,
+                        onSaveAiApiKey = viewModel::saveAdminOpenAiKey,
+                        onTestAiApiConnection = viewModel::testAdminOpenAiConnection,
+                        onClearAiApiKey = viewModel::clearAdminOpenAiKey
                     )
                 }
 
@@ -896,7 +1154,7 @@ fun BharatTubeApp(
                     ChhotuAiAssistantScreen(
                         user = currentUser,
                         settings = settings,
-                        messages = chhotuChatHistory,
+                        messages = activeSessionMessages.ifEmpty { chhotuChatHistory },
                         healthSnapshot = systemHealthSnapshot,
                         isBusy = chhotuBusy,
                         defaultLanguage = prefs.preferredLanguage,
@@ -904,7 +1162,26 @@ fun BharatTubeApp(
                         onOpenAdminControlCenter = { navController.navigate("chhotu_admin") },
                         onSendMessage = viewModel::sendChhotuMessage,
                         onClearHistory = viewModel::clearChhotuHistory,
-                        onShowSnackbar = viewModel::showMessage
+                        onShowSnackbar = viewModel::showMessage,
+                        sessions = chhotuSessions,
+                        activeSessionId = activeChhotuSessionId,
+                        memoryEnabled = prefs.memoryEnabled,
+                        autoVoiceReplyDefault = prefs.aiAutoVoiceReply,
+                        onSelectSession = { sid -> viewModel.selectChhotuSession(sid) },
+                        onStartNewChat = { viewModel.startNewChhotuSession("New Chat") },
+                        onSendRichMessage = { text, lang, aName, aUri, aType ->
+                            viewModel.sendChhotuSessionMessage(text, lang, aName, aUri, aType)
+                        },
+                        onRegenerateMessage = viewModel::regenerateChhotuMessage,
+                        onEditAndRegenerate = viewModel::editAndRegenerateChhotuMessage,
+                        onAnalyzeImageWithVision = { uri, q, lang, onDone ->
+                            viewModel.runImageUnderstanding(uri, q, lang) { res ->
+                                res.onSuccess(onDone)
+                                res.onFailure { err -> onDone(err.message ?: "Vision API Not Connected") }
+                            }
+                        },
+                        onOpenMemoryManager = { navController.navigate("chhotu_history") },
+                        showBackButton = false
                     )
                 }
 
@@ -924,7 +1201,18 @@ fun BharatTubeApp(
                         onBack = { navController.popBackStack() },
                         onRunSystemCheck = { viewModel.runChhotuHealthCheck(manualTrigger = true) },
                         onResolveErrorReport = viewModel::resolveChhotuErrorReport,
-                        onExecuteConfirmedAction = viewModel::executeConfirmedAdminAction
+                        onExecuteConfirmedAction = viewModel::executeConfirmedAdminAction,
+                        aiApiState = aiApiSettingsState,
+                        aiApiTestBusy = aiApiTestBusy,
+                        onSaveAiApiKey = viewModel::saveAdminOpenAiKey,
+                        onTestAiApiConnection = viewModel::testAdminOpenAiConnection,
+                        onClearAiApiKey = viewModel::clearAdminOpenAiKey,
+                        subscriptions = allSubscriptionStates,
+                        payments = allSubscriptionPayments,
+                        toolLogs = toolUsageLogs,
+                        onToggleToolEnabled = viewModel::toggleToolEnabled,
+                        onUpdateAiProviderAndLimits = viewModel::updateAiProviderAndLimits,
+                        onBroadcastNotification = viewModel::broadcastNotification
                     )
                 }
 
@@ -1020,6 +1308,7 @@ fun BharatTubeApp(
                 }
             }
         }
+    }
     }
 
     if (isAppBlockedForNonOwner) {

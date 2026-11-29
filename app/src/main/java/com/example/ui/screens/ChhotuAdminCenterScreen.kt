@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.chhotuai.AiApiSettingsState
 import com.example.chhotuai.CheckStatus
 import com.example.chhotuai.ChhotuPendingActionType
 import com.example.chhotuai.ChhotuPendingAdminAction
@@ -66,14 +67,24 @@ import com.example.data.model.PlatformSettingsEntity
 import com.example.data.model.ReportEntity
 import com.example.data.model.UserProfileEntity
 import com.example.data.model.VideoEntity
+import com.example.ui.components.AdminAiApiSettingsCard
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import com.example.data.model.ChhotuCatalog
+import com.example.data.model.ChhotuSubscriptionPaymentEntity
+import com.example.data.model.ChhotuSubscriptionStateEntity
+import com.example.data.model.ChhotuToolUsageLogEntity
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.EmeraldVerified
 import com.example.ui.theme.LotusCoral
+import com.example.ui.theme.NeonBlue
 import com.example.ui.theme.RoyalIndigo
 import com.example.ui.theme.SaffronFlame
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,7 +103,18 @@ fun ChhotuAdminCenterScreen(
     onBack: () -> Unit,
     onRunSystemCheck: () -> Unit,
     onResolveErrorReport: (ChhotuErrorReportEntity) -> Unit,
-    onExecuteConfirmedAction: (ChhotuPendingAdminAction) -> Unit
+    onExecuteConfirmedAction: (ChhotuPendingAdminAction) -> Unit,
+    aiApiState: AiApiSettingsState = AiApiSettingsState(),
+    aiApiTestBusy: Boolean = false,
+    onSaveAiApiKey: (String, () -> Unit) -> Unit = { _, _ -> },
+    onTestAiApiConnection: (String?) -> Unit = {},
+    onClearAiApiKey: () -> Unit = {},
+    subscriptions: List<ChhotuSubscriptionStateEntity> = emptyList(),
+    payments: List<ChhotuSubscriptionPaymentEntity> = emptyList(),
+    toolLogs: List<ChhotuToolUsageLogEntity> = emptyList(),
+    onToggleToolEnabled: (toolId: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onUpdateAiProviderAndLimits: (provider: String, openAiEnabled: Boolean, chatLimit: Int, imageLimit: Int, voiceLimit: Int, otherLimit: Int) -> Unit = { _, _, _, _, _, _ -> },
+    onBroadcastNotification: (title: String, body: String, category: String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> }
 ) {
     if (currentUser?.isAdmin != true) {
         Scaffold(
@@ -238,6 +260,18 @@ fun ChhotuAdminCenterScreen(
                         }
 
                         item {
+                            AdminAiApiSettingsCard(
+                                isAdmin = currentUser.isAdmin,
+                                apiState = aiApiState,
+                                isTesting = aiApiTestBusy,
+                                onSaveKey = onSaveAiApiKey,
+                                onTestConnection = onTestAiApiConnection,
+                                onClearKey = onClearAiApiKey,
+                                darkOwnerStyle = false
+                            )
+                        }
+
+                        item {
                             Text(
                                 "Automatic Error & Connectivity Reports ($openErrorReportsCount Open)",
                                 style = MaterialTheme.typography.titleMedium,
@@ -380,24 +414,150 @@ fun ChhotuAdminCenterScreen(
                         }
                     }
 
-                    // Tab 2: Admin AI Dashboard
+                    // Tab 2: Admin AI Dashboard & Controls
                     else -> {
                         item {
+                            val totalApiCalls = subscriptions.sumOf { it.totalApiCallsCount } + toolLogs.size
+                            val paidRevenueInr = payments.sumOf { it.amountInr }
+                            val paidSubscribers = subscriptions.count { it.videoPlanId != ChhotuCatalog.VIDEO_PLAN_FREE || it.musicPlanId != ChhotuCatalog.MUSIC_PLAN_NONE }
                             Card(
                                 shape = RoundedCornerShape(18.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                             ) {
                                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Admin AI Platform Telemetry", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("Chhotu AI & BharatTube Admin Metrics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text("• Total Users: ${users.size} (Active: $activeUsersCount, Suspended: ${users.count { it.isBanned }})")
-                                    Text("• Total Creators / Channels: ${channels.size}")
-                                    Text("• Total Videos: ${videos.size}")
+                                    Text("• Total AI & Tool Calls Logged: $totalApiCalls (${toolLogs.size} tool runs)")
+                                    Text("• Subscriptions Overview: $paidSubscribers paid/active • ₹$paidRevenueInr total recorded (${payments.size} upgrades)")
+                                    Text("• Total Creators / Channels: ${channels.size} • Videos: ${videos.size}")
                                     Text("• Total Views: ${BharatTubeCatalog.formatCompactCount(totalViews)}")
                                     Text("• AdMob Status: ${admobCheck?.status?.label ?: "Checking"} — ${admobCheck?.detail ?: ""}")
                                     Text("• Revenue Reports: Net ₹${String.format("%.2f", totalNetRevenue)} | Payout Requests: ${payouts.size}")
                                     Text("• Server Status: ${healthSnapshot?.backendState?.statusLabel ?: "Not Connected"}")
                                     Text("• Open Error Reports: $openErrorReportsCount")
                                     Text("• Security Alerts: $securityAlertsCount", color = if (securityAlertsCount > 0) AmberGold else EmeraldVerified)
+                                }
+                            }
+                        }
+
+                        item {
+                            var providerChoice by remember(settings.aiProvider) { mutableStateOf(settings.aiProvider) }
+                            var openAiToggle by remember(settings.openAiProviderEnabled) { mutableStateOf(settings.openAiProviderEnabled) }
+                            var chatLimit by remember(settings.dailyChatLimit) { mutableStateOf(settings.dailyChatLimit.toFloat()) }
+                            var imageLimit by remember(settings.dailyImageGenLimit) { mutableStateOf(settings.dailyImageGenLimit.toFloat()) }
+                            var voiceLimit by remember(settings.dailyVoiceLimit) { mutableStateOf(settings.dailyVoiceLimit.toFloat()) }
+                            var otherLimit by remember(settings.dailyOtherToolsLimit) { mutableStateOf(settings.dailyOtherToolsLimit.toFloat()) }
+
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("AI Provider & Daily Usage Limits", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FilterChip(
+                                            selected = providerChoice == "OPENAI",
+                                            onClick = { providerChoice = "OPENAI" },
+                                            label = { Text("OpenAI Primary") }
+                                        )
+                                        FilterChip(
+                                            selected = providerChoice == "BUILTIN",
+                                            onClick = { providerChoice = "BUILTIN" },
+                                            label = { Text("Built-in Chhotu AI") }
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        Text("Allow OpenAI API Requests", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                        Switch(checked = openAiToggle, onCheckedChange = { openAiToggle = it })
+                                    }
+                                    Text("Daily AI Chat Limit: ${chatLimit.roundToInt()} chats/day", style = MaterialTheme.typography.labelLarge)
+                                    Slider(value = chatLimit, onValueChange = { chatLimit = it }, valueRange = 10f..500f)
+
+                                    Text("Daily Image Gen Limit: ${imageLimit.roundToInt()} images/day", style = MaterialTheme.typography.labelLarge)
+                                    Slider(value = imageLimit, onValueChange = { imageLimit = it }, valueRange = 1f..100f)
+
+                                    Text("Daily Voice AI Limit: ${voiceLimit.roundToInt()} requests/day", style = MaterialTheme.typography.labelLarge)
+                                    Slider(value = voiceLimit, onValueChange = { voiceLimit = it }, valueRange = 5f..200f)
+
+                                    Text("Other Tools Daily Limit: ${otherLimit.roundToInt()} runs/day", style = MaterialTheme.typography.labelLarge)
+                                    Slider(value = otherLimit, onValueChange = { otherLimit = it }, valueRange = 5f..200f)
+
+                                    Button(
+                                        onClick = {
+                                            onUpdateAiProviderAndLimits(
+                                                providerChoice,
+                                                openAiToggle,
+                                                chatLimit.roundToInt(),
+                                                imageLimit.roundToInt(),
+                                                voiceLimit.roundToInt(),
+                                                otherLimit.roundToInt()
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = SaffronFlame),
+                                        modifier = Modifier.fillMaxWidth().testTag("admin_save_ai_limits_btn")
+                                    ) { Text("Save AI Provider & Limits") }
+                                }
+                            }
+                        }
+
+                        item {
+                            var bcTitle by remember { mutableStateOf("") }
+                            var bcBody by remember { mutableStateOf("") }
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Broadcast Notification to All Users", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(
+                                        value = bcTitle,
+                                        onValueChange = { bcTitle = it },
+                                        label = { Text("Announcement Title") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    OutlinedTextField(
+                                        value = bcBody,
+                                        onValueChange = { bcBody = it },
+                                        label = { Text("Message") },
+                                        minLines = 2,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Button(
+                                        onClick = {
+                                            onBroadcastNotification(bcTitle, bcBody, "AI_UPDATES") {
+                                                bcTitle = ""
+                                                bcBody = ""
+                                            }
+                                        },
+                                        enabled = bcTitle.isNotBlank() && bcBody.isNotBlank(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = NeonBlue),
+                                        modifier = Modifier.fillMaxWidth().testTag("admin_broadcast_btn")
+                                    ) { Text("Send Broadcast", color = androidx.compose.ui.graphics.Color.Black, fontWeight = FontWeight.Bold) }
+                                }
+                            }
+                        }
+
+                        item {
+                            Text("Enable / Disable AI Tools (${ChhotuCatalog.tools.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        items(ChhotuCatalog.tools, key = { "admin_tool_${it.id}" }) { tool ->
+                            val enabled = !ChhotuCatalog.isToolDisabled(settings, tool.id)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${tool.title} (${tool.hindiLabel})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(if (enabled) "Enabled for users" else "Disabled by Admin", style = MaterialTheme.typography.labelSmall, color = if (enabled) EmeraldVerified else LotusCoral)
+                                    }
+                                    Switch(
+                                        checked = enabled,
+                                        onCheckedChange = { next -> onToggleToolEnabled(tool.id, next) },
+                                        modifier = Modifier.testTag("admin_tool_switch_${tool.id}")
+                                    )
                                 }
                             }
                         }

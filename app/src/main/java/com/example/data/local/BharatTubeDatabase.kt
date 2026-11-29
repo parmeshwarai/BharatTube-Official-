@@ -11,7 +11,12 @@ import com.example.data.model.AuditLogEntity
 import com.example.data.model.ChannelEntity
 import com.example.data.model.ChatMessageEntity
 import com.example.data.model.ChhotuChatMessageEntity
+import com.example.data.model.ChhotuChatSessionEntity
 import com.example.data.model.ChhotuErrorReportEntity
+import com.example.data.model.ChhotuMemoryEntity
+import com.example.data.model.ChhotuSubscriptionPaymentEntity
+import com.example.data.model.ChhotuSubscriptionStateEntity
+import com.example.data.model.ChhotuToolUsageLogEntity
 import com.example.data.model.CommentEntity
 import com.example.data.model.CommunityPostEntity
 import com.example.data.model.NotificationEntity
@@ -50,9 +55,14 @@ import com.example.data.model.WatchHistoryEntity
         SearchHistoryEntity::class,
         PlatformSettingsEntity::class,
         ChhotuChatMessageEntity::class,
-        ChhotuErrorReportEntity::class
+        ChhotuErrorReportEntity::class,
+        ChhotuChatSessionEntity::class,
+        ChhotuMemoryEntity::class,
+        ChhotuSubscriptionStateEntity::class,
+        ChhotuSubscriptionPaymentEntity::class,
+        ChhotuToolUsageLogEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class BharatTubeDatabase : RoomDatabase() {
@@ -171,6 +181,100 @@ abstract class BharatTubeDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE platform_settings ADD COLUMN aiProvider TEXT NOT NULL DEFAULT 'OPENAI'")
+                db.execSQL("ALTER TABLE platform_settings ADD COLUMN openAiProviderEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE platform_settings ADD COLUMN disabledToolsCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE platform_settings ADD COLUMN dailyImageGenLimit INTEGER NOT NULL DEFAULT 10")
+                db.execSQL("ALTER TABLE platform_settings ADD COLUMN dailyChatLimit INTEGER NOT NULL DEFAULT 100")
+                db.execSQL("ALTER TABLE platform_settings ADD COLUMN dailyVoiceLimit INTEGER NOT NULL DEFAULT 30")
+                db.execSQL("ALTER TABLE platform_settings ADD COLUMN dailyOtherToolsLimit INTEGER NOT NULL DEFAULT 40")
+
+                db.execSQL("ALTER TABLE chhotu_chat_messages ADD COLUMN sessionId TEXT NOT NULL DEFAULT 'default_session'")
+                db.execSQL("ALTER TABLE chhotu_chat_messages ADD COLUMN attachmentName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chhotu_chat_messages ADD COLUMN attachmentUri TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chhotu_chat_messages ADD COLUMN attachmentType TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE chhotu_chat_messages ADD COLUMN isEdited INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `chhotu_chat_sessions` (
+                        `id` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `toolId` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `chhotu_memories` (
+                        `id` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `chhotu_subscription_states` (
+                        `userId` TEXT NOT NULL,
+                        `videoPlanId` TEXT NOT NULL,
+                        `videoPlanExpiresAtMs` INTEGER NOT NULL,
+                        `musicPlanId` TEXT NOT NULL,
+                        `musicPlanExpiresAtMs` INTEGER NOT NULL,
+                        `usageDateKey` TEXT NOT NULL,
+                        `videoSecondsUsedToday` INTEGER NOT NULL,
+                        `musicSecondsUsedToday` INTEGER NOT NULL,
+                        `imagesGeneratedToday` INTEGER NOT NULL,
+                        `chatsUsedToday` INTEGER NOT NULL,
+                        `voiceUsedToday` INTEGER NOT NULL,
+                        `otherToolsUsedToday` INTEGER NOT NULL,
+                        `totalApiCallsCount` INTEGER NOT NULL,
+                        PRIMARY KEY(`userId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `chhotu_subscription_payments` (
+                        `id` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `planCategory` TEXT NOT NULL,
+                        `planId` TEXT NOT NULL,
+                        `planName` TEXT NOT NULL,
+                        `amountInr` INTEGER NOT NULL,
+                        `durationDays` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `transactionRef` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `chhotu_tool_usage_logs` (
+                        `id` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `toolId` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): BharatTubeDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -185,7 +289,8 @@ abstract class BharatTubeDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .build()
                     .also { INSTANCE = it }
@@ -670,8 +775,36 @@ object SeedDataPopulator {
                 action = "INITIALIZE_REVENUE_POLICY",
                 details = "Default global revenue share set to 50% Creator / 50% BharatTube; minimum auto-payout ₹2,000.",
                 previousValue = "N/A",
-                newValue = "50:50 | IN_MIN=2000",
-                createdAt = now - 86_400_000L
+                newValue = "50:50 | IN_MIN=2000"
+            )
+        )
+
+        // Default Chhotu AI Memory & Subscription Baseline for Founder
+        dao.upsertSubscriptionState(
+            ChhotuSubscriptionStateEntity(
+                userId = "user_founder",
+                videoPlanId = "VIDEO_FREE",
+                musicPlanId = "MUSIC_NONE"
+            )
+        )
+        dao.upsertChhotuMemory(
+            ChhotuMemoryEntity(
+                id = "mem_seed_1",
+                userId = "user_founder",
+                title = "Preferred Language & Style",
+                content = "User prefers natural Hindi + English (Hinglish) explanations with creator-friendly tips.",
+                createdAt = now - 86_400_000L,
+                updatedAt = now - 86_400_000L
+            )
+        )
+        dao.insertNotification(
+            NotificationEntity(
+                id = "notif_chhotu_welcome",
+                userId = "user_founder",
+                category = "AI_UPDATES",
+                title = "Chhotu AI Studio Ready",
+                body = "Welcome! 14 AI tools, Memory Manager, History, and BharatTube Creator Studio are ready.",
+                createdAt = now - 300_000L
             )
         )
     }

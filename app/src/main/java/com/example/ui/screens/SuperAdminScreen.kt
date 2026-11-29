@@ -60,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.chhotuai.AiApiSettingsState
 import com.example.data.model.AuditLogEntity
 import com.example.data.model.BharatTubeCatalog
 import com.example.data.model.ChannelEntity
@@ -69,6 +70,7 @@ import com.example.data.model.PlatformSettingsEntity
 import com.example.data.model.ReportEntity
 import com.example.data.model.UserProfileEntity
 import com.example.data.model.VideoEntity
+import com.example.ui.components.AdminAiApiSettingsCard
 import com.example.ui.components.BharatTubeLogoMark
 import com.example.ui.components.OwnerCrownControlIcon
 import com.example.ui.theme.AmberGold
@@ -100,7 +102,12 @@ fun SuperAdminScreen(
     onUpdatePayoutStatus: (PayoutEntity, PayoutStatus) -> Unit,
     onResolveReport: (ReportEntity, String) -> Unit,
     onSetChannelVerified: (ChannelEntity, Boolean) -> Unit = { _, _ -> },
-    onSetChannelMonetization: (ChannelEntity, Boolean) -> Unit = { _, _ -> }
+    onSetChannelMonetization: (ChannelEntity, Boolean) -> Unit = { _, _ -> },
+    aiApiState: AiApiSettingsState = AiApiSettingsState(),
+    aiApiTestBusy: Boolean = false,
+    onSaveAiApiKey: (String, () -> Unit) -> Unit = { _, _ -> },
+    onTestAiApiConnection: (String?) -> Unit = {},
+    onClearAiApiKey: () -> Unit = {}
 ) {
     if (currentUser?.isAdmin != true) {
         Scaffold(
@@ -431,6 +438,17 @@ fun SuperAdminScreen(
                                     color = AmberGold
                                 )
                             }
+                        }
+                        item {
+                            AdminAiApiSettingsCard(
+                                isAdmin = currentUser.isAdmin,
+                                apiState = aiApiState,
+                                isTesting = aiApiTestBusy,
+                                onSaveKey = onSaveAiApiKey,
+                                onTestConnection = onTestAiApiConnection,
+                                onClearKey = onClearAiApiKey,
+                                darkOwnerStyle = true
+                            )
                         }
                         item {
                             OwnerToggleRow(

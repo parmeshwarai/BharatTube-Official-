@@ -59,3 +59,19 @@ data class ChhotuPendingAdminAction(
     val targetId: String = "",
     val boolValue: Boolean = false
 )
+
+/**
+ * Non-sensitive UI state for Admin AI API Settings.
+ * Deliberately never holds the raw OpenAI API key.
+ */
+data class AiApiSettingsState(
+    val isConfigured: Boolean = false,
+    val hasAdminOverrideKey: Boolean = false,
+    val hasSecretsKey: Boolean = false,
+    val sourceLabel: String = "Not Configured",
+    val maskedKeyPreview: String = "",
+    val lastTestSuccess: Boolean? = null,
+    val lastTestMessage: String = "",
+    val lastTestLatencyMs: Long? = null,
+    val lastTestedAt: Long? = null
+)

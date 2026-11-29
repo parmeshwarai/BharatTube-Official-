@@ -399,9 +399,9 @@ class ChhotuDiagnosticsEngine(
         // 15. Server (In-App Chhotu AI + OpenAI API Runtime)
         items += if (backendState.isOnline) {
             val openAiSummary = if (backendState.openAiConfigured) {
-                "OpenAI ChatGPT API connected via OPENAI_API_KEY Secret + Built-in Chhotu AI active."
+                "${backendState.openAiStatusLabel} + Built-in Chhotu AI active."
             } else {
-                "In-App Chhotu AI active (add OPENAI_API_KEY in AI Studio Secrets to enable OpenAI ChatGPT)."
+                "In-App Chhotu AI active (configure OpenAI API Key in Admin Panel or AI Studio Secrets)."
             }
             AppCheckItem(
                 moduleName = "Server",
@@ -432,9 +432,9 @@ class ChhotuDiagnosticsEngine(
             )
         } else {
             val apiDetail = if (backendState.openAiConfigured) {
-                "OpenAI HTTPS Chat Completions (OPENAI_API_KEY) + In-App Chhotu AI Bridge active."
+                "OpenAI HTTPS Chat Completions + In-App Chhotu AI Bridge active."
             } else {
-                "In-App Chhotu AI Bridge active (${backendState.latencyMs ?: 1}ms • OpenAI awaiting OPENAI_API_KEY in Secrets)."
+                "In-App Chhotu AI Bridge active (${backendState.latencyMs ?: 1}ms • OpenAI key not configured)."
             }
             AppCheckItem(
                 moduleName = "API",

@@ -306,6 +306,9 @@ fun SupportScreen(
     var message by remember { mutableStateOf("") }
 
     val faqs = listOf(
+        "What is Chhotu AI and how do the 14 tools work?" to "Chhotu AI is your smart Hindi & English assistant with Chat, Coding, Translation, Story Writer, Document Assistant, YouTube Creator Helper, Image Gen/Vision (via OpenAI when configured), and Diagnostics.",
+        "Why do Video, Music Generator, or Internet Search say 'Not Connected'?" to "Chhotu AI displays honest connection status. When external Video AI, Music AI, or Live Web Search APIs are not connected, it clearly informs you instead of showing fake generated files.",
+        "How do Chhotu AI Memory and Private History work?" to "Your chat sessions and saved memories are strictly isolated per user account on this device. You can pause Memory, edit items, or delete chats anytime from History & Memory.",
         "How does BharatTube creator monetization work?" to "Eligible channels approved in Owner Control Center earn revenue tracked directly in Creator Studio, with automatic payouts unlocked once verification and regional thresholds are met.",
         "When are India payouts initiated?" to "Once an eligible creator in India reaches ₹2,000 in available balance with KYC, UPI/Bank, and tax verification completed, payouts trigger automatically.",
         "How does Chhotu AI protect comments and uploads?" to "Chhotu AI checks uploaded videos before publishing and automatically blocks abusive, hate-speech, or scam comments on every video and Short.",
@@ -344,6 +347,14 @@ fun SupportScreen(
                 when (selectedTab) {
                     0 -> {
                         item {
+                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("About Chhotu AI • Version 1.5", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = SaffronFlame)
+                                    Text("आपका अपना स्मार्ट AI असिस्टेंट • Integrated with BharatTube Creator Platform. Contact: support@bharattube.in", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        item {
                             Text("Frequently Asked Questions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                         items(faqs) { (q, a) ->
@@ -360,7 +371,7 @@ fun SupportScreen(
                                 onClick = { selectedTab = 1 },
                                 colors = ButtonDefaults.buttonColors(containerColor = SaffronFlame),
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("Need more help? Contact Support") }
+                            ) { Text("Need more help? Contact Support / Report Problem") }
                         }
                     }
 

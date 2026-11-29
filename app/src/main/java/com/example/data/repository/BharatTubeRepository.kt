@@ -4,12 +4,15 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Base64
+import com.example.chhotuai.AiApiSettingsState
 import com.example.chhotuai.ChhotuAiBackendClient
 import com.example.chhotuai.ChhotuDiagnosticsEngine
 import com.example.chhotuai.ChhotuSecurityGuard
 import com.example.chhotuai.ChhotuUploadModerator
 import com.example.chhotuai.ChhotuUserSupportEngine
 import com.example.chhotuai.CheckStatus
+import com.example.chhotuai.SecureAiKeyVault
 import com.example.chhotuai.SystemHealthSnapshot
 import com.example.data.local.BharatTubeDao
 import com.example.data.local.SeedDataPopulator
@@ -20,8 +23,14 @@ import com.example.data.model.AuditLogEntity
 import com.example.data.model.BharatTubeCatalog
 import com.example.data.model.ChannelEntity
 import com.example.data.model.ChatMessageEntity
+import com.example.data.model.ChhotuCatalog
 import com.example.data.model.ChhotuChatMessageEntity
+import com.example.data.model.ChhotuChatSessionEntity
 import com.example.data.model.ChhotuErrorReportEntity
+import com.example.data.model.ChhotuMemoryEntity
+import com.example.data.model.ChhotuSubscriptionPaymentEntity
+import com.example.data.model.ChhotuSubscriptionStateEntity
+import com.example.data.model.ChhotuToolUsageLogEntity
 import com.example.data.model.CommentEntity
 import com.example.data.model.CommunityPostEntity
 import com.example.data.model.NotificationEntity
@@ -47,9 +56,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 class BharatTubeRepository(
@@ -59,7 +72,8 @@ class BharatTubeRepository(
 ) {
     private val uploadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeUploadJobs = mutableMapOf<String, Job>()
-    private val chhotuBackendClient = ChhotuAiBackendClient()
+    private val secureAiKeyVault = SecureAiKeyVault(context)
+    private val chhotuBackendClient = ChhotuAiBackendClient(keyVault = secureAiKeyVault)
     private val chhotuDiagnosticsEngine = ChhotuDiagnosticsEngine(context, dao, chhotuBackendClient)
     private val pendingOtps = mutableMapOf<String, Pair<String, Long>>()
 
@@ -76,6 +90,9 @@ class BharatTubeRepository(
     val searchHistory: Flow<List<SearchHistoryEntity>> = dao.observeSearchHistory()
     val platformSettings: Flow<PlatformSettingsEntity?> = dao.observePlatformSettings()
     val chhotuErrorReports: Flow<List<ChhotuErrorReportEntity>> = dao.observeChhotuErrorReports()
+    val allSubscriptionStates: Flow<List<ChhotuSubscriptionStateEntity>> = dao.observeAllSubscriptionStates()
+    val allSubscriptionPayments: Flow<List<ChhotuSubscriptionPaymentEntity>> = dao.observeAllSubscriptionPayments()
+    val toolUsageLogs: Flow<List<ChhotuToolUsageLogEntity>> = dao.observeToolUsageLogs()
 
     fun observeUser(uid: String): Flow<UserProfileEntity?> = dao.observeUser(uid)
     fun observeMyChannels(uid: String): Flow<List<ChannelEntity>> = dao.observeMyChannels(uid)
@@ -90,6 +107,13 @@ class BharatTubeRepository(
     fun observeNotifications(uid: String): Flow<List<NotificationEntity>> = dao.observeNotifications(uid)
     fun observeSupportTickets(uid: String): Flow<List<SupportTicketEntity>> = dao.observeSupportTickets(uid)
     fun observeChhotuChatHistory(uid: String): Flow<List<ChhotuChatMessageEntity>> = dao.observeChhotuChatHistory(uid)
+    fun observeChhotuSessions(uid: String): Flow<List<ChhotuChatSessionEntity>> = dao.observeChhotuSessions(uid)
+    fun observeChhotuMessagesForSession(uid: String, sessionId: String): Flow<List<ChhotuChatMessageEntity>> =
+        dao.observeChhotuMessagesForSession(uid, sessionId)
+    fun observeChhotuMemories(uid: String): Flow<List<ChhotuMemoryEntity>> = dao.observeChhotuMemories(uid)
+    fun observeSubscriptionState(uid: String): Flow<ChhotuSubscriptionStateEntity?> = dao.observeSubscriptionState(uid)
+    fun observeSubscriptionPayments(uid: String): Flow<List<ChhotuSubscriptionPaymentEntity>> =
+        dao.observeSubscriptionPayments(uid)
 
     suspend fun initialize() {
         SeedDataPopulator.ensureSeeded(dao)
@@ -166,6 +190,14 @@ class BharatTubeRepository(
     suspend fun setPrivacyPlaylistsPrivate(isPrivate: Boolean) = prefsRepo.setPrivacyPlaylistsPrivate(isPrivate)
     suspend fun signOut() = prefsRepo.setSignedOut(true)
     suspend fun signInBack() = prefsRepo.setSignedOut(false)
+    suspend fun setAppearanceMode(mode: String) = prefsRepo.setAppearanceMode(mode)
+    suspend fun setFontSizeMode(mode: String) = prefsRepo.setFontSizeMode(mode)
+    suspend fun setMemoryEnabled(enabled: Boolean) = prefsRepo.setMemoryEnabled(enabled)
+    suspend fun setAiResponseStyle(style: String) = prefsRepo.setAiResponseStyle(style)
+    suspend fun setAiResponseLanguage(code: String) = prefsRepo.setAiResponseLanguage(code)
+    suspend fun setAiAutoVoiceReply(enabled: Boolean) = prefsRepo.setAiAutoVoiceReply(enabled)
+    suspend fun setNotifyAiUpdates(enabled: Boolean) = prefsRepo.setNotifyAiUpdates(enabled)
+    suspend fun setNotifySubscriptionAlerts(enabled: Boolean) = prefsRepo.setNotifySubscriptionAlerts(enabled)
 
     suspend fun createOrSwitchLocalAccount(
         username: String,
@@ -1811,8 +1843,91 @@ class BharatTubeRepository(
 
     fun isOpenAiAssistantConfigured(): Boolean = chhotuBackendClient.isOpenAiConfigured()
 
+    fun getAdminAiApiSettings(actor: UserProfileEntity?): AiApiSettingsState {
+        if (actor?.isAdmin != true) return AiApiSettingsState()
+        return chhotuBackendClient.getAdminAiApiState()
+    }
+
+    suspend fun saveAdminOpenAiKey(admin: UserProfileEntity?, rawKey: String): Result<AiApiSettingsState> {
+        if (admin?.isAdmin != true) {
+            return Result.failure(SecurityException("Only authorized Admins can manage AI API keys."))
+        }
+        val previousSource = chhotuBackendClient.getAdminAiApiState().sourceLabel
+        val result = chhotuBackendClient.saveAdminOpenAiKey(rawKey)
+        result.onSuccess { updated ->
+            dao.insertAuditLog(
+                AuditLogEntity(
+                    id = "audit_${UUID.randomUUID().toString().take(8)}",
+                    actorId = admin.uid,
+                    action = "ADMIN_AI_KEY_UPDATED",
+                    details = "OpenAI API Key stored in encrypted Android Keystore vault (key never logged).",
+                    previousValue = previousSource,
+                    newValue = updated.sourceLabel
+                )
+            )
+        }
+        return result
+    }
+
+    suspend fun clearAdminOpenAiKey(admin: UserProfileEntity?): Result<AiApiSettingsState> {
+        if (admin?.isAdmin != true) {
+            return Result.failure(SecurityException("Only authorized Admins can manage AI API keys."))
+        }
+        val previousSource = chhotuBackendClient.getAdminAiApiState().sourceLabel
+        val result = chhotuBackendClient.clearAdminOpenAiKey()
+        result.onSuccess { updated ->
+            dao.insertAuditLog(
+                AuditLogEntity(
+                    id = "audit_${UUID.randomUUID().toString().take(8)}",
+                    actorId = admin.uid,
+                    action = "ADMIN_AI_KEY_CLEARED",
+                    details = "Admin override OpenAI API Key removed from encrypted vault.",
+                    previousValue = previousSource,
+                    newValue = updated.sourceLabel
+                )
+            )
+        }
+        return result
+    }
+
+    suspend fun testAdminOpenAiConnection(
+        admin: UserProfileEntity?,
+        candidateKey: String? = null
+    ): Result<Pair<Long, AiApiSettingsState>> {
+        if (admin?.isAdmin != true) {
+            return Result.failure(SecurityException("Only authorized Admins can test AI API connections."))
+        }
+        val result = chhotuBackendClient.testOpenAiConnection(candidateKey)
+        result.onSuccess { (latencyMs, _) ->
+            dao.insertAuditLog(
+                AuditLogEntity(
+                    id = "audit_${UUID.randomUUID().toString().take(8)}",
+                    actorId = admin.uid,
+                    action = "ADMIN_AI_CONNECTION_TEST",
+                    details = "Admin verified OpenAI API connection (${latencyMs}ms).",
+                    previousValue = "Tested",
+                    newValue = "Connected (${latencyMs}ms)"
+                )
+            )
+        }.onFailure { err ->
+            val safeDetail = SecureAiKeyVault.redactApiKeys(err.message ?: "Connection failed").take(120)
+            dao.insertAuditLog(
+                AuditLogEntity(
+                    id = "audit_${UUID.randomUUID().toString().take(8)}",
+                    actorId = admin.uid,
+                    action = "ADMIN_AI_CONNECTION_TEST",
+                    details = "Admin OpenAI connection test failed: $safeDetail",
+                    previousValue = "Tested",
+                    newValue = "Failed"
+                )
+            )
+        }
+        return result
+    }
+
     suspend fun clearChhotuHistory(userId: String) {
         dao.clearChhotuChatHistory(userId)
+        dao.clearChhotuSessions(userId)
     }
 
     suspend fun resolveChhotuErrorReport(admin: UserProfileEntity, report: ChhotuErrorReportEntity) {
@@ -1827,6 +1942,801 @@ class BharatTubeRepository(
                 previousValue = "OPEN",
                 newValue = "RESOLVED"
             )
+        )
+    }
+
+    // ---- Chhotu AI Multi-Session Chats, Memory, Subscriptions & Tools ----
+
+    private fun todayDateKey(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    suspend fun getOrCreateFreshSubscriptionState(userId: String): ChhotuSubscriptionStateEntity {
+        val today = todayDateKey()
+        val existing = dao.getSubscriptionStateSync(userId)
+        val normalized = when {
+            existing == null -> ChhotuSubscriptionStateEntity(userId = userId, usageDateKey = today)
+            existing.usageDateKey != today -> existing.copy(
+                usageDateKey = today,
+                videoSecondsUsedToday = 0,
+                musicSecondsUsedToday = 0,
+                imagesGeneratedToday = 0,
+                chatsUsedToday = 0,
+                voiceUsedToday = 0,
+                otherToolsUsedToday = 0
+            )
+            else -> existing
+        }
+        if (existing != normalized) {
+            dao.upsertSubscriptionState(normalized)
+        }
+        return normalized
+    }
+
+    suspend fun ensureActiveChhotuSession(
+        userId: String,
+        defaultTitle: String = "New Chat",
+        toolId: String = "ai_chat"
+    ): String {
+        val latest = dao.getLatestChhotuSession(userId)
+        if (latest != null) return latest.id
+        return createNewChhotuSession(userId, defaultTitle, toolId).id
+    }
+
+    suspend fun createNewChhotuSession(
+        userId: String,
+        title: String = "New Chat",
+        toolId: String = "ai_chat"
+    ): ChhotuChatSessionEntity {
+        val now = System.currentTimeMillis()
+        val session = ChhotuChatSessionEntity(
+            id = "sess_${UUID.randomUUID().toString().take(10)}",
+            userId = userId,
+            title = title.trim().ifBlank { "New Chat" },
+            toolId = toolId,
+            createdAt = now,
+            updatedAt = now
+        )
+        dao.upsertChhotuSession(session)
+        return session
+    }
+
+    suspend fun renameChhotuSession(sessionId: String, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return
+        dao.getChhotuSession(sessionId)?.let { session ->
+            dao.upsertChhotuSession(
+                session.copy(title = clean.take(80), updatedAt = System.currentTimeMillis())
+            )
+        }
+    }
+
+    suspend fun deleteChhotuSession(userId: String, sessionId: String) {
+        dao.deleteChhotuMessagesForSession(userId, sessionId)
+        dao.deleteChhotuSession(userId, sessionId)
+    }
+
+    private suspend fun buildActiveMemoryContext(userId: String): String {
+        val prefs = prefsRepo.preferencesFlow.first()
+        if (!prefs.memoryEnabled) return ""
+        val memories = dao.getChhotuMemoriesSync(userId)
+        if (memories.isEmpty()) return ""
+        return memories.take(12).joinToString("\n") { "- ${it.title}: ${it.content}" }
+    }
+
+    suspend fun sendChhotuMessageInSession(
+        user: UserProfileEntity,
+        sessionId: String?,
+        rawText: String,
+        languageCode: String,
+        healthSnapshot: SystemHealthSnapshot?,
+        attachmentName: String = "",
+        attachmentUri: String = "",
+        attachmentType: String = "",
+        attachmentContext: String = "",
+        toolId: String = "ai_chat"
+    ): Result<String> {
+        val text = rawText.trim()
+        if (text.isEmpty() && attachmentName.isBlank()) {
+            return Result.failure(IllegalArgumentException("Enter a message or attach a file/image."))
+        }
+        val settings = dao.getPlatformSettings() ?: PlatformSettingsEntity()
+        if (!settings.chhotuAiEnabled) {
+            return Result.failure(IllegalStateException("Chhotu AI is currently paused by Admin."))
+        }
+        if (ChhotuCatalog.isToolDisabled(settings, toolId)) {
+            return Result.failure(IllegalStateException("${ChhotuCatalog.getTool(toolId).title} is currently disabled by Admin."))
+        }
+
+        val subState = getOrCreateFreshSubscriptionState(user.uid)
+        val usageExceededMsg = when (toolId) {
+            "voice_ai" -> if (subState.voiceUsedToday >= settings.dailyVoiceLimit) "Daily Voice AI limit reached (${settings.dailyVoiceLimit})." else null
+            "ai_chat" -> if (subState.chatsUsedToday >= settings.dailyChatLimit) "Daily AI Chat limit reached (${settings.dailyChatLimit})." else null
+            else -> if (subState.otherToolsUsedToday >= settings.dailyOtherToolsLimit) "Daily AI tool limit reached (${settings.dailyOtherToolsLimit})." else null
+        }
+        if (usageExceededMsg != null && !user.isAdmin) {
+            dao.insertToolUsageLog(
+                ChhotuToolUsageLogEntity(
+                    id = "ulg_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.uid,
+                    toolId = toolId,
+                    status = "LIMIT_REACHED"
+                )
+            )
+            return Result.failure(IllegalStateException(usageExceededMsg))
+        }
+
+        val activeSessionId = sessionId?.takeIf { it.isNotBlank() && dao.getChhotuSession(it) != null }
+            ?: createNewChhotuSession(user.uid, text.take(42).ifBlank { "New Chat" }, toolId).id
+
+        val effectiveText = text.ifBlank { "Please analyze the attached file: $attachmentName" }
+        val blockedReason = ChhotuSecurityGuard.isBlockedSensitiveRequest(effectiveText, user.isAdmin)
+        if (blockedReason != null) {
+            val now = System.currentTimeMillis()
+            dao.insertChhotuChatMessage(
+                ChhotuChatMessageEntity(
+                    id = "cmsg_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.uid,
+                    role = "USER",
+                    text = "[Filtered sensitive query]",
+                    languageCode = languageCode,
+                    sourceMode = "SECURITY_BLOCK",
+                    createdAt = now,
+                    sessionId = activeSessionId
+                )
+            )
+            dao.insertChhotuChatMessage(
+                ChhotuChatMessageEntity(
+                    id = "cmsg_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.uid,
+                    role = "CHHOTU_AI",
+                    text = blockedReason,
+                    languageCode = languageCode,
+                    sourceMode = "SECURITY_BLOCK",
+                    createdAt = now + 1L,
+                    sessionId = activeSessionId
+                )
+            )
+            return Result.success(activeSessionId)
+        }
+
+        val now = System.currentTimeMillis()
+        dao.insertChhotuChatMessage(
+            ChhotuChatMessageEntity(
+                id = "cmsg_${UUID.randomUUID().toString().take(8)}",
+                userId = user.uid,
+                role = "USER",
+                text = effectiveText,
+                languageCode = languageCode,
+                sourceMode = "USER_INPUT",
+                createdAt = now,
+                sessionId = activeSessionId,
+                attachmentName = attachmentName,
+                attachmentUri = attachmentUri,
+                attachmentType = attachmentType
+            )
+        )
+
+        dao.getChhotuSession(activeSessionId)?.let { sess ->
+            val updatedTitle = if (sess.title == "New Chat" && effectiveText.isNotBlank()) {
+                effectiveText.take(48)
+            } else {
+                sess.title
+            }
+            dao.upsertChhotuSession(sess.copy(title = updatedTitle, updatedAt = now))
+        }
+
+        val prefs = prefsRepo.preferencesFlow.first()
+        val effectiveLanguage = prefs.aiResponseLanguage.ifBlank { languageCode }
+        val sessionHistory = dao.getChhotuMessagesForSessionSync(user.uid, activeSessionId)
+            .dropLast(1)
+            .takeLast(12)
+        val memoryContext = buildActiveMemoryContext(user.uid)
+        val useOpenAi = settings.aiProvider.equals("OPENAI", ignoreCase = true) && settings.openAiProviderEnabled
+
+        val replyResult = if (attachmentType == "IMAGE" && attachmentUri.isNotBlank()) {
+            val dataUri = encodeImageUriToDataUri(attachmentUri)
+            if (dataUri != null && useOpenAi && chhotuBackendClient.isOpenAiConfigured()) {
+                val visionRes = chhotuBackendClient.analyzeImageWithOpenAi(
+                    imageDataUri = dataUri,
+                    question = effectiveText,
+                    languageCode = effectiveLanguage,
+                    responseStyle = prefs.aiResponseStyle
+                )
+                visionRes.fold(
+                    onSuccess = {
+                        com.example.chhotuai.ChhotuReplyResult(
+                            text = it,
+                            sourceMode = ChhotuAiBackendClient.SOURCE_OPENAI_CHATGPT
+                        )
+                    },
+                    onFailure = { err ->
+                        com.example.chhotuai.ChhotuReplyResult(
+                            text = "Image Understanding failed: ${err.message ?: "Unable to reach OpenAI Vision."}",
+                            sourceMode = ChhotuAiBackendClient.SOURCE_NOT_CONNECTED
+                        )
+                    }
+                )
+            } else {
+                com.example.chhotuai.ChhotuReplyResult(
+                    text = "Image attached ($attachmentName), लेकिन OpenAI Vision API Key Not Connected है। Admin AI API Settings में OpenAI API Key जोड़कर इमेज विश्लेषण सक्षम करें।",
+                    sourceMode = ChhotuAiBackendClient.SOURCE_NOT_CONNECTED
+                )
+            }
+        } else {
+            chhotuBackendClient.generateAssistantReply(
+                userMessage = effectiveText,
+                isAdmin = user.isAdmin,
+                languageCode = effectiveLanguage,
+                healthSnapshot = healthSnapshot,
+                totalUsers = dao.countUsersSync(),
+                totalVideos = dao.countVideosSync(),
+                totalChannels = dao.countChannelsSync(),
+                creatorSharePct = settings.creatorSharePct,
+                platformSharePct = settings.platformSharePct,
+                indiaThresholdInr = settings.indiaPayoutThresholdInr,
+                recentHistory = sessionHistory,
+                memoryContext = memoryContext,
+                responseStyle = prefs.aiResponseStyle,
+                toolId = toolId,
+                useOpenAiProvider = useOpenAi,
+                attachmentContext = attachmentContext
+            )
+        }
+
+        dao.insertChhotuChatMessage(
+            ChhotuChatMessageEntity(
+                id = "cmsg_${UUID.randomUUID().toString().take(8)}",
+                userId = user.uid,
+                role = "CHHOTU_AI",
+                text = replyResult.text,
+                languageCode = effectiveLanguage,
+                sourceMode = replyResult.sourceMode,
+                createdAt = System.currentTimeMillis(),
+                sessionId = activeSessionId
+            )
+        )
+
+        val updatedSub = when (toolId) {
+            "voice_ai" -> subState.copy(voiceUsedToday = subState.voiceUsedToday + 1, totalApiCallsCount = subState.totalApiCallsCount + 1)
+            "ai_chat" -> subState.copy(chatsUsedToday = subState.chatsUsedToday + 1, totalApiCallsCount = subState.totalApiCallsCount + 1)
+            else -> subState.copy(otherToolsUsedToday = subState.otherToolsUsedToday + 1, totalApiCallsCount = subState.totalApiCallsCount + 1)
+        }
+        dao.upsertSubscriptionState(updatedSub)
+        dao.insertToolUsageLog(
+            ChhotuToolUsageLogEntity(
+                id = "ulg_${UUID.randomUUID().toString().take(8)}",
+                userId = user.uid,
+                toolId = toolId,
+                status = if (replyResult.sourceMode == ChhotuAiBackendClient.SOURCE_NOT_CONNECTED) "NOT_CONNECTED" else "SUCCESS"
+            )
+        )
+        return Result.success(activeSessionId)
+    }
+
+    suspend fun regenerateChhotuReply(
+        user: UserProfileEntity,
+        sessionId: String,
+        assistantMessageId: String,
+        languageCode: String,
+        healthSnapshot: SystemHealthSnapshot?
+    ): Result<Unit> {
+        val target = dao.getChhotuMessageById(assistantMessageId)
+            ?: return Result.failure(IllegalStateException("Message not found."))
+        val allInSession = dao.getChhotuMessagesForSessionSync(user.uid, sessionId)
+        val precedingUserMsg = allInSession.lastOrNull { it.createdAt <= target.createdAt && it.role == "USER" }
+            ?: return Result.failure(IllegalStateException("Original prompt not found."))
+
+        dao.deleteChhotuMessagesAfter(sessionId, precedingUserMsg.createdAt)
+        val settings = dao.getPlatformSettings() ?: PlatformSettingsEntity()
+        val prefs = prefsRepo.preferencesFlow.first()
+        val effectiveLanguage = prefs.aiResponseLanguage.ifBlank { languageCode }
+        val historyBefore = dao.getChhotuMessagesForSessionSync(user.uid, sessionId)
+            .dropLast(1)
+            .takeLast(12)
+        val memoryContext = buildActiveMemoryContext(user.uid)
+        val useOpenAi = settings.aiProvider.equals("OPENAI", ignoreCase = true) && settings.openAiProviderEnabled
+
+        val replyResult = chhotuBackendClient.generateAssistantReply(
+            userMessage = precedingUserMsg.text,
+            isAdmin = user.isAdmin,
+            languageCode = effectiveLanguage,
+            healthSnapshot = healthSnapshot,
+            totalUsers = dao.countUsersSync(),
+            totalVideos = dao.countVideosSync(),
+            totalChannels = dao.countChannelsSync(),
+            creatorSharePct = settings.creatorSharePct,
+            platformSharePct = settings.platformSharePct,
+            indiaThresholdInr = settings.indiaPayoutThresholdInr,
+            recentHistory = historyBefore,
+            memoryContext = memoryContext,
+            responseStyle = prefs.aiResponseStyle,
+            toolId = "ai_chat",
+            useOpenAiProvider = useOpenAi
+        )
+        dao.insertChhotuChatMessage(
+            ChhotuChatMessageEntity(
+                id = "cmsg_${UUID.randomUUID().toString().take(8)}",
+                userId = user.uid,
+                role = "CHHOTU_AI",
+                text = replyResult.text,
+                languageCode = effectiveLanguage,
+                sourceMode = replyResult.sourceMode,
+                createdAt = System.currentTimeMillis(),
+                sessionId = sessionId
+            )
+        )
+        return Result.success(Unit)
+    }
+
+    suspend fun editAndRegenerateChhotuMessage(
+        user: UserProfileEntity,
+        sessionId: String,
+        userMessageId: String,
+        newText: String,
+        languageCode: String,
+        healthSnapshot: SystemHealthSnapshot?
+    ): Result<Unit> {
+        val clean = newText.trim()
+        if (clean.isEmpty()) return Result.failure(IllegalArgumentException("Message cannot be empty."))
+        val target = dao.getChhotuMessageById(userMessageId)
+            ?: return Result.failure(IllegalStateException("Original message not found."))
+        dao.upsertChhotuChatMessageOrReplace(target.copy(text = clean, isEdited = true))
+        dao.deleteChhotuMessagesAfter(sessionId, target.createdAt)
+
+        val settings = dao.getPlatformSettings() ?: PlatformSettingsEntity()
+        val prefs = prefsRepo.preferencesFlow.first()
+        val effectiveLanguage = prefs.aiResponseLanguage.ifBlank { languageCode }
+        val historyBefore = dao.getChhotuMessagesForSessionSync(user.uid, sessionId)
+            .filter { it.createdAt < target.createdAt }
+            .takeLast(12)
+        val memoryContext = buildActiveMemoryContext(user.uid)
+        val useOpenAi = settings.aiProvider.equals("OPENAI", ignoreCase = true) && settings.openAiProviderEnabled
+
+        val replyResult = chhotuBackendClient.generateAssistantReply(
+            userMessage = clean,
+            isAdmin = user.isAdmin,
+            languageCode = effectiveLanguage,
+            healthSnapshot = healthSnapshot,
+            totalUsers = dao.countUsersSync(),
+            totalVideos = dao.countVideosSync(),
+            totalChannels = dao.countChannelsSync(),
+            creatorSharePct = settings.creatorSharePct,
+            platformSharePct = settings.platformSharePct,
+            indiaThresholdInr = settings.indiaPayoutThresholdInr,
+            recentHistory = historyBefore,
+            memoryContext = memoryContext,
+            responseStyle = prefs.aiResponseStyle,
+            toolId = "ai_chat",
+            useOpenAiProvider = useOpenAi
+        )
+        dao.insertChhotuChatMessage(
+            ChhotuChatMessageEntity(
+                id = "cmsg_${UUID.randomUUID().toString().take(8)}",
+                userId = user.uid,
+                role = "CHHOTU_AI",
+                text = replyResult.text,
+                languageCode = effectiveLanguage,
+                sourceMode = replyResult.sourceMode,
+                createdAt = System.currentTimeMillis(),
+                sessionId = sessionId
+            )
+        )
+        return Result.success(Unit)
+    }
+
+    private suspend fun BharatTubeDao.upsertChhotuChatMessageOrReplace(message: ChhotuChatMessageEntity) {
+        insertChhotuChatMessage(message)
+    }
+
+    suspend fun upsertChhotuMemory(
+        userId: String,
+        title: String,
+        content: String,
+        memoryId: String? = null
+    ): Result<ChhotuMemoryEntity> {
+        val cleanTitle = title.trim()
+        val cleanContent = content.trim()
+        if (cleanTitle.isEmpty() || cleanContent.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Both memory title and detail are required."))
+        }
+        val now = System.currentTimeMillis()
+        val entity = ChhotuMemoryEntity(
+            id = memoryId ?: "mem_${UUID.randomUUID().toString().take(8)}",
+            userId = userId,
+            title = cleanTitle.take(80),
+            content = cleanContent.take(600),
+            createdAt = now,
+            updatedAt = now
+        )
+        dao.upsertChhotuMemory(entity)
+        return Result.success(entity)
+    }
+
+    suspend fun deleteChhotuMemory(memoryId: String) = dao.deleteChhotuMemory(memoryId)
+    suspend fun clearAllChhotuMemories(userId: String) = dao.clearChhotuMemories(userId)
+
+    suspend fun upgradeVideoPlan(user: UserProfileEntity, planId: String): Result<ChhotuSubscriptionPaymentEntity> {
+        val plan = ChhotuCatalog.getVideoPlan(planId)
+        val current = getOrCreateFreshSubscriptionState(user.uid)
+        val now = System.currentTimeMillis()
+        val expiryMs = if (plan.isFree || plan.durationDays <= 0) 0L else now + plan.durationDays * 86_400_000L
+        dao.upsertSubscriptionState(
+            current.copy(
+                videoPlanId = plan.id,
+                videoPlanExpiresAtMs = expiryMs
+            )
+        )
+        val payment = ChhotuSubscriptionPaymentEntity(
+            id = "subpay_${UUID.randomUUID().toString().take(8)}",
+            userId = user.uid,
+            planCategory = "VIDEO",
+            planId = plan.id,
+            planName = plan.name,
+            amountInr = plan.priceInr,
+            durationDays = plan.durationDays,
+            status = if (plan.isFree) "ACTIVE_FREE" else "CONFIRMED_LOCAL",
+            transactionRef = "CHHOTU-VID-${now.toString().takeLast(6)}",
+            createdAt = now
+        )
+        dao.insertSubscriptionPayment(payment)
+        dao.insertNotification(
+            NotificationEntity(
+                id = "notif_${UUID.randomUUID().toString().take(8)}",
+                userId = user.uid,
+                category = "SUBSCRIPTION_UPDATE",
+                title = "Video Plan Active: ${plan.name}",
+                body = "${plan.perVideoLabel} • ${plan.dailyLimitLabel}. Payment Ref: ${payment.transactionRef} (₹${plan.priceInr})."
+            )
+        )
+        return Result.success(payment)
+    }
+
+    suspend fun upgradeMusicPlan(user: UserProfileEntity, planId: String): Result<ChhotuSubscriptionPaymentEntity> {
+        val plan = ChhotuCatalog.getMusicPlan(planId)
+            ?: return Result.failure(IllegalArgumentException("Music Generator has No Free Plan. Choose Premium or Ultra."))
+        val current = getOrCreateFreshSubscriptionState(user.uid)
+        val now = System.currentTimeMillis()
+        val expiryMs = now + plan.durationDays * 86_400_000L
+        dao.upsertSubscriptionState(
+            current.copy(
+                musicPlanId = plan.id,
+                musicPlanExpiresAtMs = expiryMs
+            )
+        )
+        val payment = ChhotuSubscriptionPaymentEntity(
+            id = "subpay_${UUID.randomUUID().toString().take(8)}",
+            userId = user.uid,
+            planCategory = "MUSIC",
+            planId = plan.id,
+            planName = plan.name,
+            amountInr = plan.priceInr,
+            durationDays = plan.durationDays,
+            status = "CONFIRMED_LOCAL",
+            transactionRef = "CHHOTU-MUS-${now.toString().takeLast(6)}",
+            createdAt = now
+        )
+        dao.insertSubscriptionPayment(payment)
+        dao.insertNotification(
+            NotificationEntity(
+                id = "notif_${UUID.randomUUID().toString().take(8)}",
+                userId = user.uid,
+                category = "SUBSCRIPTION_UPDATE",
+                title = "Music Plan Active: ${plan.name}",
+                body = "${plan.badgeLabel} unlocked for ${plan.durationDays} days. Ref: ${payment.transactionRef} (₹${plan.priceInr})."
+            )
+        )
+        return Result.success(payment)
+    }
+
+    suspend fun generateImageWithTool(user: UserProfileEntity, prompt: String): Result<String> {
+        val settings = dao.getPlatformSettings() ?: PlatformSettingsEntity()
+        if (ChhotuCatalog.isToolDisabled(settings, "image_gen")) {
+            return Result.failure(IllegalStateException("Image Generator is currently disabled by Admin."))
+        }
+        val state = getOrCreateFreshSubscriptionState(user.uid)
+        if (!user.isAdmin && state.imagesGeneratedToday >= settings.dailyImageGenLimit) {
+            dao.insertToolUsageLog(
+                ChhotuToolUsageLogEntity(
+                    id = "ulg_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.uid,
+                    toolId = "image_gen",
+                    status = "LIMIT_REACHED"
+                )
+            )
+            return Result.failure(IllegalStateException("Daily Image Generator limit reached (${settings.dailyImageGenLimit})."))
+        }
+        val useOpenAi = settings.aiProvider.equals("OPENAI", ignoreCase = true) && settings.openAiProviderEnabled
+        if (!useOpenAi || !chhotuBackendClient.isOpenAiConfigured()) {
+            dao.insertToolUsageLog(
+                ChhotuToolUsageLogEntity(
+                    id = "ulg_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.uid,
+                    toolId = "image_gen",
+                    status = "NOT_CONNECTED"
+                )
+            )
+            return Result.failure(IllegalStateException("Not Connected: OpenAI API Key is required in Admin AI API Settings for Image Generator."))
+        }
+        val result = chhotuBackendClient.generateImageWithOpenAi(prompt)
+        result.onSuccess {
+            dao.upsertSubscriptionState(
+                state.copy(
+                    imagesGeneratedToday = state.imagesGeneratedToday + 1,
+                    totalApiCallsCount = state.totalApiCallsCount + 1
+                )
+            )
+            dao.insertToolUsageLog(
+                ChhotuToolUsageLogEntity(
+                    id = "ulg_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.uid,
+                    toolId = "image_gen",
+                    status = "SUCCESS"
+                )
+            )
+        }.onFailure {
+            dao.insertToolUsageLog(
+                ChhotuToolUsageLogEntity(
+                    id = "ulg_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.uid,
+                    toolId = "image_gen",
+                    status = "NOT_CONNECTED"
+                )
+            )
+        }
+        return result
+    }
+
+    suspend fun analyzeImageWithTool(
+        user: UserProfileEntity,
+        imageUriString: String,
+        question: String,
+        languageCode: String
+    ): Result<String> {
+        val settings = dao.getPlatformSettings() ?: PlatformSettingsEntity()
+        if (ChhotuCatalog.isToolDisabled(settings, "image_understanding")) {
+            return Result.failure(IllegalStateException("Image Understanding is currently disabled by Admin."))
+        }
+        val state = getOrCreateFreshSubscriptionState(user.uid)
+        val useOpenAi = settings.aiProvider.equals("OPENAI", ignoreCase = true) && settings.openAiProviderEnabled
+        if (!useOpenAi || !chhotuBackendClient.isOpenAiConfigured()) {
+            dao.insertToolUsageLog(
+                ChhotuToolUsageLogEntity(
+                    id = "ulg_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.uid,
+                    toolId = "image_understanding",
+                    status = "NOT_CONNECTED"
+                )
+            )
+            return Result.failure(IllegalStateException("Not Connected: OpenAI Vision API requires an OpenAI API Key in Admin AI API Settings."))
+        }
+        val dataUri = encodeImageUriToDataUri(imageUriString)
+            ?: return Result.failure(IllegalArgumentException("Unable to read selected image file."))
+        val prefs = prefsRepo.preferencesFlow.first()
+        val result = chhotuBackendClient.analyzeImageWithOpenAi(
+            imageDataUri = dataUri,
+            question = question,
+            languageCode = prefs.aiResponseLanguage.ifBlank { languageCode },
+            responseStyle = prefs.aiResponseStyle
+        )
+        result.onSuccess {
+            dao.upsertSubscriptionState(
+                state.copy(
+                    otherToolsUsedToday = state.otherToolsUsedToday + 1,
+                    totalApiCallsCount = state.totalApiCallsCount + 1
+                )
+            )
+            dao.insertToolUsageLog(
+                ChhotuToolUsageLogEntity(
+                    id = "ulg_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.uid,
+                    toolId = "image_understanding",
+                    status = "SUCCESS"
+                )
+            )
+        }
+        return result
+    }
+
+    suspend fun attemptVideoOrMusicGeneration(
+        user: UserProfileEntity,
+        isMusic: Boolean,
+        durationSeconds: Int
+    ): Result<String> {
+        val settings = dao.getPlatformSettings() ?: PlatformSettingsEntity()
+        val toolId = if (isMusic) "music_gen" else "video_gen"
+        if (ChhotuCatalog.isToolDisabled(settings, toolId)) {
+            return Result.failure(IllegalStateException("${ChhotuCatalog.getTool(toolId).title} is disabled by Admin."))
+        }
+        val state = getOrCreateFreshSubscriptionState(user.uid)
+        val allowance = if (isMusic) {
+            ChhotuCatalog.evaluateMusicAllowance(state, durationSeconds)
+        } else {
+            ChhotuCatalog.evaluateVideoAllowance(state, durationSeconds)
+        }
+        if (!allowance.allowed) {
+            dao.insertToolUsageLog(
+                ChhotuToolUsageLogEntity(
+                    id = "ulg_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.uid,
+                    toolId = toolId,
+                    status = "LIMIT_REACHED"
+                )
+            )
+            return Result.failure(IllegalStateException(allowance.reason))
+        }
+        dao.insertToolUsageLog(
+            ChhotuToolUsageLogEntity(
+                id = "ulg_${UUID.randomUUID().toString().take(8)}",
+                userId = user.uid,
+                toolId = toolId,
+                status = "NOT_CONNECTED"
+            )
+        )
+        val apiName = if (isMusic) "Music Generator API" else "Video Generator API"
+        return Result.failure(
+            IllegalStateException("Plan allowance verified (${allowance.reason}), but $apiName is Not Connected. No fake video/audio will be generated.")
+        )
+    }
+
+    fun readTextSnippetFromUri(uriString: String): String {
+        if (uriString.isBlank()) return ""
+        return try {
+            context.contentResolver.openInputStream(Uri.parse(uriString))?.use { stream ->
+                val bytes = stream.readBytes().take(8192).toByteArray()
+                val raw = bytes.toString(Charsets.UTF_8)
+                val printable = raw.filter { it == '\n' || it == '\t' || it.code in 32..65533 }
+                printable.take(2000)
+            }.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun encodeImageUriToDataUri(uriString: String): String? {
+        if (uriString.startsWith("data:image/")) return uriString
+        return try {
+            val uri = Uri.parse(uriString)
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            if (bytes.size > 4_000_000) return null
+            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            "data:$mime;base64,$b64"
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun changePassword(
+        user: UserProfileEntity,
+        currentPassword: String,
+        newPassword: String
+    ): Result<Unit> {
+        if (newPassword.length < 6) {
+            return Result.failure(IllegalArgumentException("New password must be at least 6 characters."))
+        }
+        if (user.passwordHash.isNotBlank()) {
+            val expected = hashPassword(currentPassword, user.uid)
+            if (expected != user.passwordHash) {
+                return Result.failure(IllegalArgumentException("Current password is incorrect."))
+            }
+        }
+        dao.upsertUser(
+            user.copy(
+                passwordHash = hashPassword(newPassword, user.uid),
+                authProvider = user.authProvider.ifBlank { "Email & Password" }
+            )
+        )
+        return Result.success(Unit)
+    }
+
+    suspend fun deleteCurrentAccount(user: UserProfileEntity): Result<Unit> {
+        if (user.isAdmin) {
+            val adminCount = dao.getAllUsersSync().count { it.isAdmin }
+            if (adminCount <= 1) {
+                return Result.failure(IllegalStateException("Cannot delete the primary Owner Admin account."))
+            }
+        }
+        dao.clearChhotuChatHistory(user.uid)
+        dao.clearChhotuSessions(user.uid)
+        dao.clearChhotuMemories(user.uid)
+        dao.deleteUserById(user.uid)
+        val remaining = dao.getAllUsersSync().firstOrNull()
+        if (remaining != null) {
+            prefsRepo.setActiveUser(remaining.uid)
+        } else {
+            prefsRepo.setSignedOut(true)
+        }
+        return Result.success(Unit)
+    }
+
+    suspend fun broadcastNotification(
+        admin: UserProfileEntity,
+        title: String,
+        body: String,
+        category: String = "AI_UPDATES"
+    ): Result<Int> {
+        if (!admin.isAdmin) {
+            return Result.failure(SecurityException("Admin authorization required."))
+        }
+        val cleanTitle = title.trim()
+        val cleanBody = body.trim()
+        if (cleanTitle.isEmpty() || cleanBody.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Notification title and message are required."))
+        }
+        val users = dao.getAllUsersSync()
+        users.forEach { target ->
+            dao.insertNotification(
+                NotificationEntity(
+                    id = "notif_${UUID.randomUUID().toString().take(8)}",
+                    userId = target.uid,
+                    category = category,
+                    title = cleanTitle,
+                    body = cleanBody
+                )
+            )
+        }
+        dao.insertAuditLog(
+            AuditLogEntity(
+                id = "audit_${UUID.randomUUID().toString().take(8)}",
+                actorId = admin.uid,
+                action = "ADMIN_BROADCAST_NOTIFICATION",
+                details = "Broadcast '$cleanTitle' to ${users.size} user(s).",
+                previousValue = "0",
+                newValue = "${users.size} notified"
+            )
+        )
+        return Result.success(users.size)
+    }
+
+    suspend fun toggleToolEnabled(
+        admin: UserProfileEntity,
+        toolId: String,
+        enabled: Boolean
+    ): Result<Unit> {
+        if (!admin.isAdmin) return Result.failure(SecurityException("Admin authorization required."))
+        val settings = dao.getPlatformSettings() ?: PlatformSettingsEntity()
+        val currentDisabled = settings.disabledToolsCsv
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        if (enabled) currentDisabled.remove(toolId) else currentDisabled.add(toolId)
+        val updatedCsv = currentDisabled.sorted().joinToString(",")
+        return updatePlatformSettings(
+            admin = admin,
+            updated = settings.copy(disabledToolsCsv = updatedCsv),
+            actionLabel = "AI_TOOL_TOGGLE",
+            details = "${ChhotuCatalog.getTool(toolId).title} set to ${if (enabled) "ENABLED" else "DISABLED"}",
+            previousValue = settings.disabledToolsCsv.ifBlank { "All Enabled" },
+            newValue = updatedCsv.ifBlank { "All Enabled" }
+        )
+    }
+
+    suspend fun updateAiProviderAndLimits(
+        admin: UserProfileEntity,
+        provider: String,
+        openAiEnabled: Boolean,
+        chatLimit: Int,
+        imageLimit: Int,
+        voiceLimit: Int,
+        otherLimit: Int
+    ): Result<Unit> {
+        if (!admin.isAdmin) return Result.failure(SecurityException("Admin authorization required."))
+        val settings = dao.getPlatformSettings() ?: PlatformSettingsEntity()
+        return updatePlatformSettings(
+            admin = admin,
+            updated = settings.copy(
+                aiProvider = provider,
+                openAiProviderEnabled = openAiEnabled,
+                dailyChatLimit = chatLimit.coerceIn(5, 5000),
+                dailyImageGenLimit = imageLimit.coerceIn(1, 500),
+                dailyVoiceLimit = voiceLimit.coerceIn(1, 1000),
+                dailyOtherToolsLimit = otherLimit.coerceIn(1, 1000)
+            ),
+            actionLabel = "AI_PROVIDER_AND_LIMITS_UPDATED",
+            details = "Provider=$provider (OpenAI=$openAiEnabled), Limits Chat=$chatLimit Img=$imageLimit Voice=$voiceLimit Tools=$otherLimit",
+            previousValue = "${settings.aiProvider}|${settings.dailyChatLimit}",
+            newValue = "$provider|${chatLimit.coerceIn(5, 5000)}"
         )
     }
 }

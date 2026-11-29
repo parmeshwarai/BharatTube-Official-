@@ -10,7 +10,12 @@ import com.example.data.model.AuditLogEntity
 import com.example.data.model.ChannelEntity
 import com.example.data.model.ChatMessageEntity
 import com.example.data.model.ChhotuChatMessageEntity
+import com.example.data.model.ChhotuChatSessionEntity
 import com.example.data.model.ChhotuErrorReportEntity
+import com.example.data.model.ChhotuMemoryEntity
+import com.example.data.model.ChhotuSubscriptionPaymentEntity
+import com.example.data.model.ChhotuSubscriptionStateEntity
+import com.example.data.model.ChhotuToolUsageLogEntity
 import com.example.data.model.CommentEntity
 import com.example.data.model.CommunityPostEntity
 import com.example.data.model.NotificationEntity
@@ -50,6 +55,9 @@ interface BharatTubeDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertUser(user: UserProfileEntity)
+
+    @Query("DELETE FROM users WHERE uid = :uid")
+    suspend fun deleteUserById(uid: String)
 
     // Channels
     @Query("SELECT * FROM channels ORDER BY subscriberCount DESC")
@@ -311,6 +319,84 @@ interface BharatTubeDao {
 
     @Query("DELETE FROM chhotu_chat_messages WHERE userId = :userId")
     suspend fun clearChhotuChatHistory(userId: String)
+
+    @Query("SELECT * FROM chhotu_chat_messages WHERE userId = :userId AND sessionId = :sessionId ORDER BY createdAt ASC")
+    fun observeChhotuMessagesForSession(userId: String, sessionId: String): Flow<List<ChhotuChatMessageEntity>>
+
+    @Query("SELECT * FROM chhotu_chat_messages WHERE userId = :userId AND sessionId = :sessionId ORDER BY createdAt ASC")
+    suspend fun getChhotuMessagesForSessionSync(userId: String, sessionId: String): List<ChhotuChatMessageEntity>
+
+    @Query("SELECT * FROM chhotu_chat_messages WHERE id = :messageId LIMIT 1")
+    suspend fun getChhotuMessageById(messageId: String): ChhotuChatMessageEntity?
+
+    @Query("DELETE FROM chhotu_chat_messages WHERE sessionId = :sessionId AND createdAt > :afterTimestamp")
+    suspend fun deleteChhotuMessagesAfter(sessionId: String, afterTimestamp: Long)
+
+    @Query("DELETE FROM chhotu_chat_messages WHERE userId = :userId AND sessionId = :sessionId")
+    suspend fun deleteChhotuMessagesForSession(userId: String, sessionId: String)
+
+    // Chhotu AI Chat Sessions
+    @Query("SELECT * FROM chhotu_chat_sessions WHERE userId = :userId ORDER BY updatedAt DESC")
+    fun observeChhotuSessions(userId: String): Flow<List<ChhotuChatSessionEntity>>
+
+    @Query("SELECT * FROM chhotu_chat_sessions WHERE id = :sessionId LIMIT 1")
+    suspend fun getChhotuSession(sessionId: String): ChhotuChatSessionEntity?
+
+    @Query("SELECT * FROM chhotu_chat_sessions WHERE userId = :userId ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun getLatestChhotuSession(userId: String): ChhotuChatSessionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertChhotuSession(session: ChhotuChatSessionEntity)
+
+    @Query("DELETE FROM chhotu_chat_sessions WHERE userId = :userId AND id = :sessionId")
+    suspend fun deleteChhotuSession(userId: String, sessionId: String)
+
+    @Query("DELETE FROM chhotu_chat_sessions WHERE userId = :userId")
+    suspend fun clearChhotuSessions(userId: String)
+
+    // Chhotu AI Memory System
+    @Query("SELECT * FROM chhotu_memories WHERE userId = :userId ORDER BY updatedAt DESC")
+    fun observeChhotuMemories(userId: String): Flow<List<ChhotuMemoryEntity>>
+
+    @Query("SELECT * FROM chhotu_memories WHERE userId = :userId ORDER BY updatedAt DESC")
+    suspend fun getChhotuMemoriesSync(userId: String): List<ChhotuMemoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertChhotuMemory(memory: ChhotuMemoryEntity)
+
+    @Query("DELETE FROM chhotu_memories WHERE id = :memoryId")
+    suspend fun deleteChhotuMemory(memoryId: String)
+
+    @Query("DELETE FROM chhotu_memories WHERE userId = :userId")
+    suspend fun clearChhotuMemories(userId: String)
+
+    // Chhotu AI Subscriptions, Usage & Payments
+    @Query("SELECT * FROM chhotu_subscription_states WHERE userId = :userId LIMIT 1")
+    fun observeSubscriptionState(userId: String): Flow<ChhotuSubscriptionStateEntity?>
+
+    @Query("SELECT * FROM chhotu_subscription_states WHERE userId = :userId LIMIT 1")
+    suspend fun getSubscriptionStateSync(userId: String): ChhotuSubscriptionStateEntity?
+
+    @Query("SELECT * FROM chhotu_subscription_states")
+    fun observeAllSubscriptionStates(): Flow<List<ChhotuSubscriptionStateEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSubscriptionState(state: ChhotuSubscriptionStateEntity)
+
+    @Query("SELECT * FROM chhotu_subscription_payments WHERE userId = :userId ORDER BY createdAt DESC")
+    fun observeSubscriptionPayments(userId: String): Flow<List<ChhotuSubscriptionPaymentEntity>>
+
+    @Query("SELECT * FROM chhotu_subscription_payments ORDER BY createdAt DESC")
+    fun observeAllSubscriptionPayments(): Flow<List<ChhotuSubscriptionPaymentEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSubscriptionPayment(payment: ChhotuSubscriptionPaymentEntity)
+
+    @Query("SELECT * FROM chhotu_tool_usage_logs ORDER BY createdAt DESC LIMIT 200")
+    fun observeToolUsageLogs(): Flow<List<ChhotuToolUsageLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertToolUsageLog(log: ChhotuToolUsageLogEntity)
 
     // Chhotu AI Error & Health Reports
     @Query("SELECT * FROM chhotu_health_reports ORDER BY createdAt DESC")
